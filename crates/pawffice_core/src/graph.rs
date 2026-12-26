@@ -16,9 +16,10 @@ pub struct Graph {
 }
 
 impl Graph {
-    /// The same graph gives the same bytes on every platform.
+    /// One line without a line break at the end, so that it fits JSON Lines. The same graph gives the
+    /// same bytes on every platform.
     pub fn to_json(&self) -> serde_json::Result<String> {
-        serde_json::to_string_pretty(self)
+        serde_json::to_string(self)
     }
 }
 

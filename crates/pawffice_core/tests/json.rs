@@ -54,7 +54,7 @@ fn the_draft_example_round_trips() {
     assert_eq!(graph.format_version, FORMAT_VERSION);
 }
 
-/// Compares bytes, so that a different field order or line ending fails on every platform.
+/// Compares bytes, so that a different field order or spacing fails on every platform.
 #[test]
 fn the_json_text_never_changes() {
     let graph: Graph = serde_json::from_str(DRAFT_EXAMPLE).unwrap();

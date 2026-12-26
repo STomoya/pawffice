@@ -1,3 +1,5 @@
+use serde::{Deserialize, Serialize};
+
 /// The file has no usable document.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
@@ -15,7 +17,7 @@ pub enum Error {
 }
 
 /// A problem that loses some content but leaves the rest of the document readable.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Warning {
     /// Stable, unlike `message`.
     pub code: WarningCode,
@@ -24,7 +26,8 @@ pub struct Warning {
     pub part: Option<String>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum WarningCode {
     PartMissing,

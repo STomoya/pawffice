@@ -1,11 +1,16 @@
 //! The parts of pawffice that every Office format shares.
 
 mod error;
+mod graph;
 mod limits;
 mod package;
 mod xml;
 
 pub use error::{Error, Warning, WarningCode};
+pub use graph::{
+    Arrow, Cell, Edge, EdgeKind, EdgeOrigin, End, EndVia, FORMAT_VERSION, Graph, Label, LabelVia,
+    Node, NodeKind, Page, PageKind, Source, TextRange, Unit,
+};
 pub use limits::Limits;
 pub use package::Package;
 pub use xml::{XmlEvent, XmlReader};

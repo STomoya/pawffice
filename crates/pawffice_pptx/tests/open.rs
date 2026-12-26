@@ -1,0 +1,446 @@
+// clippy only exempts functions marked #[test], not the helpers they share.
+#![allow(clippy::unwrap_used, clippy::indexing_slicing)]
+
+use std::io::{Cursor, ErrorKind, Write};
+use std::path::PathBuf;
+
+use pawffice_core::{Error as FileError, Graph, Limits, PageKind, WarningCode};
+use pawffice_pptx::{Error, Options, read_bytes, read_path};
+use zip::ZipWriter;
+use zip::write::SimpleFileOptions;
+
+/// Parts of a deck by name, so that a test can change or remove one.
+type Parts = Vec<(String, String)>;
+
+fn relationships(kind: &str, targets: &[(String, String)]) -> String {
+    let mut xml = String::from("<Relationships>");
+    for (id, target) in targets {
+        let kind =
+            format!("http://schemas.openxmlformats.org/officeDocument/2006/relationships/{kind}");
+        xml += &format!("<Relationship Id=\"{id}\" Type=\"{kind}\" Target=\"{target}\"/>");
+    }
+    xml + "</Relationships>"
+}
+
+fn shape(name: &str, placeholder: &str, text: &str) -> String {
+    format!(
+        "<p:sp><p:nvSpPr><p:cNvPr id=\"2\" name=\"{name}\"/><p:nvPr>{placeholder}</p:nvPr></p:nvSpPr>\
+         <p:txBody><a:p><a:r><a:t>{text}</a:t></a:r></a:p></p:txBody></p:sp>"
+    )
+}
+
+fn slide(content: &str) -> String {
+    format!("<p:sld><p:cSld><p:spTree>{content}</p:spTree></p:cSld></p:sld>")
+}
+
+/// The part of slide n is called part(count + 1 - n), so that the order of the names is wrong.
+fn deck(slides: &[&str]) -> Parts {
+    let count = slides.len();
+    let ids: String = (1..=count)
+        .map(|n| format!("<p:sldId id=\"{}\" r:id=\"rId{n}\"/>", 255 + n))
+        .collect();
+    let targets: Vec<_> = (1..=count)
+        .map(|n| {
+            (
+                format!("rId{n}"),
+                format!("slides/part{}.xml", count + 1 - n),
+            )
+        })
+        .collect();
+    let mut parts = vec![
+        (
+            "_rels/.rels".into(),
+            relationships("officeDocument", &[("rId1".into(), "ppt/main.xml".into())]),
+        ),
+        (
+            "ppt/main.xml".into(),
+            format!("<p:presentation><p:sldIdLst>{ids}</p:sldIdLst></p:presentation>"),
+        ),
+        (
+            "ppt/_rels/main.xml.rels".into(),
+            relationships("slide", &targets),
+        ),
+    ];
+    for (n, content) in slides.iter().enumerate() {
+        parts.push((
+            format!("ppt/slides/part{}.xml", count - n),
+            (*content).to_owned(),
+        ));
+    }
+    parts
+}
+
+fn titled(title: &str) -> String {
+    slide(&shape("x", "<p:ph type=\"title\"/>", title))
+}
+
+fn pack(parts: &Parts) -> Vec<u8> {
+    let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
+    for (name, content) in parts {
+        writer
+            .start_file(name.as_str(), SimpleFileOptions::default())
+            .unwrap();
+        writer.write_all(content.as_bytes()).unwrap();
+    }
+    writer.finish().unwrap().into_inner()
+}
+
+fn edit(parts: &mut Parts, name: &str, from: &str, to: &str) {
+    let part = parts.iter_mut().find(|part| part.0 == name).unwrap();
+    assert!(part.1.contains(from), "{}", part.1);
+    part.1 = part.1.replace(from, to);
+}
+
+fn read(parts: &Parts) -> Graph {
+    read_bytes(&pack(parts), &Options::default()).unwrap()
+}
+
+fn pages(pages: &[usize]) -> Options {
+    Options {
+        pages: Some(pages.to_vec()),
+        ..Options::default()
+    }
+}
+
+/// Index and title of each page.
+fn titles(graph: &Graph) -> Vec<(usize, &str)> {
+    let title = |page: &pawffice_core::Page| page.title.clone().unwrap_or("-".into());
+    graph
+        .pages
+        .iter()
+        .map(|page| (page.index, &*title(page).leak()))
+        .collect()
+}
+
+fn sample() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/411_GIF説明資料.pptx")
+}
+
+#[test]
+fn slides_come_in_presentation_order() {
+    let graph = read(&deck(&[&titled("a"), &titled("b"), &titled("c")]));
+    assert_eq!(titles(&graph), [(1, "a"), (2, "b"), (3, "c")]);
+    assert!(graph.pages.iter().all(|page| page.kind == PageKind::Slide));
+    assert_eq!(graph.source.file, None);
+    assert_eq!(graph.warnings, []);
+}
+
+#[test]
+fn reads_only_the_chosen_pages_in_file_order() {
+    let mut parts = deck(&[&titled("a"), "broken <", &titled("c")]);
+    let graph = read_bytes(&pack(&parts), &pages(&[3, 1, 3])).unwrap();
+    assert_eq!(titles(&graph), [(1, "a"), (3, "c")]);
+    assert_eq!(
+        graph.warnings,
+        [],
+        "slide 2 was not chosen, so it must not be parsed"
+    );
+    assert_eq!(read_bytes(&pack(&parts), &pages(&[])).unwrap().pages, []);
+    edit(&mut parts, "ppt/slides/part2.xml", "broken <", &titled("b"));
+    assert_eq!(read(&parts).pages.len(), 3);
+}
+
+#[test]
+fn page_outside_the_file() {
+    let data = pack(&deck(&[&titled("a"), &titled("b")]));
+    for page in [0, 3] {
+        let error = read_bytes(&data, &pages(&[1, page])).unwrap_err();
+        assert!(matches!(error, Error::PageOutOfRange { page: p, count: 2 } if p == page));
+    }
+}
+
+#[test]
+fn hidden_slides_are_kept_and_marked() {
+    let with = |show: &str| titled("a").replace("<p:sld>", &format!("<p:sld show=\"{show}\">"));
+    let graph = read(&deck(&[
+        &with("0"),
+        &with("false"),
+        &with("1"),
+        &titled("a"),
+    ]));
+    let hidden: Vec<_> = graph.pages.iter().map(|page| page.hidden).collect();
+    assert_eq!(hidden, [true, true, false, false]);
+}
+
+#[test]
+fn title_is_the_text_of_the_title_placeholder() {
+    let other = shape("タイトル 9", "", "unlinked");
+    let body = shape("b", "<p:ph type=\"body\"/>", "body");
+    let centered = shape("x", "<p:ph type=\"ctrTitle\"/>", "P&amp;L");
+    let lines = titled("one</a:t></a:r><a:br/><a:r><a:t>two</a:t></a:r></a:p><a:p><a:r><a:t>three");
+    let graph = read(&deck(&[
+        &slide(&format!("{other}{body}{centered}")),
+        &lines,
+    ]));
+    assert_eq!(titles(&graph), [(1, "P&L"), (2, "one\ntwo\nthree")]);
+}
+
+#[test]
+fn title_falls_back_to_an_unlinked_shape_with_the_default_name() {
+    let empty = shape("x", "<p:ph type=\"title\"/>", " ");
+    let japanese = shape("タイトル 1", "", "題");
+    let not_titles: String = [
+        "サブタイトル 2",
+        "タイトル ",
+        "タイトル",
+        "タイトル x",
+        "Title",
+        "Title 1a",
+        "x",
+    ]
+    .iter()
+    .map(|name| shape(name, "", "no"))
+    .chain([shape("Title 1", "<p:ph type=\"body\"/>", "no")])
+    .collect();
+    let graph = read(&deck(&[
+        &slide(&format!("{not_titles}{empty}{japanese}")),
+        &slide(&shape("Title 12", "", "title")),
+        &slide(&not_titles),
+    ]));
+    assert_eq!(titles(&graph), [(1, "題"), (2, "title"), (3, "-")]);
+}
+
+#[test]
+fn the_first_title_wins() {
+    let linked = |text| shape("x", "<p:ph type=\"title\"/>", text);
+    let unlinked = |text| shape("Title 1", "", text);
+    let graph = read(&deck(&[
+        &slide(&(linked("a") + &linked("b"))),
+        &slide(&(unlinked("c") + &unlinked("d"))),
+    ]));
+    assert_eq!(titles(&graph), [(1, "a"), (2, "c")]);
+}
+
+#[test]
+fn indentation_is_not_text() {
+    let indented = titled("a").replace("><", ">\n  <");
+    assert_eq!(titles(&read(&deck(&[&indented]))), [(1, "a")]);
+}
+
+#[test]
+fn missing_or_malformed_slides_only_lose_that_slide() {
+    let mut parts = deck(&[
+        &titled("a"),
+        &titled("b"),
+        "<p:sld>",
+        "<p:other/>",
+        &titled("e"),
+    ]);
+    parts.retain(|part| part.0 != "ppt/slides/part4.xml");
+    let graph = read(&parts);
+    assert_eq!(titles(&graph), [(1, "a"), (5, "e")]);
+    let found: Vec<_> = graph
+        .warnings
+        .iter()
+        .map(|w| (w.code, w.part.as_deref().unwrap()))
+        .collect();
+    assert_eq!(
+        found,
+        [
+            (WarningCode::PartMissing, "ppt/slides/part4.xml"),
+            (WarningCode::XmlMalformed, "ppt/slides/part3.xml"),
+            (WarningCode::XmlMalformed, "ppt/slides/part2.xml"),
+        ]
+    );
+}
+
+#[test]
+fn slides_that_do_not_point_at_a_part() {
+    let mut parts = deck(&[&titled("a"), &titled("b"), &titled("c"), &titled("d")]);
+    edit(&mut parts, "ppt/main.xml", " r:id=\"rId1\"", "");
+    edit(&mut parts, "ppt/main.xml", "rId2", "rId99");
+    let external = "Target=\"http://x/\" TargetMode=\"External\"";
+    edit(
+        &mut parts,
+        "ppt/_rels/main.xml.rels",
+        "Target=\"slides/part2.xml\"",
+        external,
+    );
+    let graph = read(&parts);
+    assert_eq!(titles(&graph), [(4, "d")]);
+    assert_eq!(graph.warnings.len(), 3);
+    for warning in graph.warnings {
+        assert_eq!(warning.code, WarningCode::PartMissing);
+        assert_eq!(warning.part.as_deref(), Some("ppt/main.xml"));
+    }
+}
+
+/// Sections list the slides again, in another namespace and without a relationship.
+#[test]
+fn ignores_the_slides_listed_in_sections() {
+    let mut parts = deck(&[&titled("a")]);
+    let sections = "<p:extLst><p:ext><p14:sectionLst><p14:section><p14:sldIdLst><p14:sldId id=\"256\"/>\
+                    </p14:sldIdLst></p14:section></p14:sectionLst></p:ext></p:extLst></p:presentation>";
+    edit(&mut parts, "ppt/main.xml", "</p:presentation>", sections);
+    let graph = read(&parts);
+    assert_eq!(titles(&graph), [(1, "a")]);
+    assert_eq!(graph.warnings, []);
+}
+
+#[test]
+fn unknown_entities_warn_where_they_are() {
+    let graph = read(&deck(&[&titled("a&foo;")]));
+    assert_eq!(titles(&graph), [(1, "a&foo;")]);
+    assert_eq!(
+        graph.pages[0].warnings[0].code,
+        WarningCode::XmlUnknownEntity
+    );
+    assert_eq!(graph.warnings, []);
+
+    let mut parts = deck(&[&titled("a")]);
+    edit(
+        &mut parts,
+        "ppt/main.xml",
+        "</p:presentation>",
+        "&foo;</p:presentation>",
+    );
+    let graph = read(&parts);
+    assert_eq!(graph.warnings[0].code, WarningCode::XmlUnknownEntity);
+    assert_eq!(graph.warnings[0].part.as_deref(), Some("ppt/main.xml"));
+}
+
+#[test]
+fn stops_at_the_total_size_limit() {
+    let data = pack(&deck(&[
+        &titled("a"),
+        &titled(&"b".repeat(5000)),
+        &titled("c"),
+        &titled("d"),
+    ]));
+    let limits = Limits {
+        total_unzipped_bytes: 4000,
+        ..Limits::default()
+    };
+    let graph = read_bytes(
+        &data,
+        &Options {
+            limits,
+            ..Options::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(titles(&graph), [(1, "a")]);
+    let codes: Vec<_> = graph.warnings.iter().map(|warning| warning.code).collect();
+    assert_eq!(codes, [WarningCode::TotalSizeExceeded]);
+}
+
+#[test]
+fn unusable_presentation() {
+    let good = deck(&[&titled("a")]);
+    for name in ["_rels/.rels", "ppt/main.xml", "ppt/_rels/main.xml.rels"] {
+        let mut missing = good.clone();
+        missing.retain(|part| part.0 != name);
+        let mut malformed = good.clone();
+        malformed.iter_mut().find(|part| part.0 == name).unwrap().1 = "<a>".into();
+        for parts in [missing, malformed] {
+            let error = read_bytes(&pack(&parts), &Options::default()).unwrap_err();
+            assert!(
+                matches!(error, Error::InvalidPresentation(_)),
+                "{name}: {error}"
+            );
+        }
+    }
+    let mut word = good.clone();
+    edit(&mut word, "ppt/main.xml", "p:presentation", "w:document");
+    let mut no_main = good.clone();
+    edit(&mut no_main, "_rels/.rels", "/officeDocument\"", "/other\"");
+    for parts in [word, no_main] {
+        let error = read_bytes(&pack(&parts), &Options::default()).unwrap_err();
+        assert!(matches!(error, Error::InvalidPresentation(_)), "{error}");
+    }
+}
+
+#[test]
+fn more_slides_than_the_file_can_hold() {
+    let mut parts = deck(&[&titled("a")]);
+    let repeated = "<p:sldId r:id=\"rId1\"/>".repeat(11);
+    edit(
+        &mut parts,
+        "ppt/main.xml",
+        "</p:sldIdLst>",
+        &(repeated + "</p:sldIdLst>"),
+    );
+    let limits = |zip_entries| Options {
+        limits: Limits {
+            zip_entries,
+            ..Limits::default()
+        },
+        ..Options::default()
+    };
+    assert_eq!(
+        read_bytes(&pack(&parts), &limits(12)).unwrap().pages.len(),
+        12
+    );
+    let error = read_bytes(&pack(&parts), &limits(11)).unwrap_err();
+    assert!(matches!(error, Error::InvalidPresentation(_)), "{error}");
+}
+
+#[test]
+fn files_that_are_not_an_office_file() {
+    let error = |data: &[u8]| match read_bytes(data, &Options::default()) {
+        Err(Error::File(error)) => error,
+        other => panic!("{other:?}"),
+    };
+    assert!(matches!(error(b"hello"), FileError::InvalidZip(_)));
+    let whole = pack(&deck(&[&titled("a")]));
+    assert!(matches!(
+        error(&whole[..whole.len() / 2]),
+        FileError::InvalidZip(_)
+    ));
+    let mut encrypted = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1".to_vec();
+    encrypted.extend("EncryptedPackage".encode_utf16().flat_map(u16::to_le_bytes));
+    assert!(matches!(error(&encrypted), FileError::Encrypted));
+
+    let missing = read_path(sample().with_file_name("missing.pptx"), &Options::default());
+    let Err(Error::File(FileError::Io(error))) = missing else {
+        panic!("{missing:?}");
+    };
+    assert_eq!(error.kind(), ErrorKind::NotFound);
+}
+
+#[test]
+fn the_sample_deck() {
+    let graph = read_path(sample(), &Options::default()).unwrap();
+    assert_eq!(graph.source.file.as_deref(), Some("411_GIF説明資料.pptx"));
+    assert_eq!(graph.warnings, []);
+    assert!(
+        graph
+            .pages
+            .iter()
+            .all(|page| page.warnings.is_empty() && !page.hidden)
+    );
+    let titles = titles(&graph);
+    assert_eq!(titles.len(), 52);
+    assert_eq!(titles[4], (5, "１．はじめに"));
+    assert_eq!(titles[10], (11, "2.2 相互運用性とは"));
+    let untitled: Vec<_> = titles.iter().filter(|title| title.1 == "-").collect();
+    assert_eq!(untitled, [&(52, "-")]);
+}
+
+#[test]
+fn path_and_bytes_give_the_same_pages() {
+    let data = std::fs::read(sample()).unwrap();
+    let mut from_bytes = read_bytes(&data, &pages(&[8, 11])).unwrap();
+    let from_path = read_path(sample(), &pages(&[8, 11])).unwrap();
+    assert_eq!(from_bytes.source.file.take(), None);
+    assert_eq!(from_bytes.pages, from_path.pages);
+}
+
+#[test]
+fn parts_without_the_expected_content() {
+    for content in ["", "not xml", "<?xml version=\"1.0\"?>", "<other/>"] {
+        for name in ["_rels/.rels", "ppt/main.xml", "ppt/_rels/main.xml.rels"] {
+            let mut parts = deck(&[&titled("a")]);
+            parts.iter_mut().find(|part| part.0 == name).unwrap().1 = content.into();
+            let error = read_bytes(&pack(&parts), &Options::default()).unwrap_err();
+            assert!(
+                matches!(error, Error::InvalidPresentation(_)),
+                "{name}: {error}"
+            );
+        }
+        let graph = read(&deck(&[content, &titled("b")]));
+        assert_eq!(titles(&graph), [(2, "b")], "{content}");
+        let codes: Vec<_> = graph.warnings.iter().map(|warning| warning.code).collect();
+        assert_eq!(codes, [WarningCode::XmlMalformed], "{content}");
+    }
+}

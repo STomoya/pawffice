@@ -45,6 +45,7 @@ pub struct XmlReader<'a> {
     part: &'a str,
     depth: usize,
     max_depth: usize,
+    has_root: bool,
     /// The tag that ended the last text.
     pending: Option<XmlEvent<'a>>,
     unknown_entity: Option<Warning>,
@@ -59,6 +60,7 @@ impl<'a> XmlReader<'a> {
             part,
             depth: 0,
             max_depth: limits.xml_depth,
+            has_root: false,
             pending: None,
             unknown_entity: None,
         }
@@ -74,6 +76,7 @@ impl<'a> XmlReader<'a> {
             match self.reader.read_event() {
                 Ok(Event::Start(start)) => {
                     self.depth += 1;
+                    self.has_root = true;
                     if self.depth > self.max_depth {
                         let message = format!("elements are nested deeper than {}", self.max_depth);
                         return Err(self.warning(WarningCode::XmlTooDeep, message));
@@ -83,6 +86,10 @@ impl<'a> XmlReader<'a> {
                 Ok(Event::End(_)) => {
                     self.depth = self.depth.saturating_sub(1);
                     break Some(XmlEvent::End);
+                }
+                Ok(Event::Eof) if !self.has_root => {
+                    let message = "the part has no XML element".to_owned();
+                    return Err(self.warning(WarningCode::XmlMalformed, message));
                 }
                 Ok(Event::Eof) if self.depth == 0 => break None,
                 Ok(Event::Eof) => {
@@ -217,6 +224,20 @@ mod tests {
         for xml in ["<a><b></a>", "<a>", "<a", "<a>x & y</a>", "</a>", "<a>text"] {
             assert_eq!(code(xml), WarningCode::XmlMalformed, "{xml}");
         }
+    }
+
+    #[test]
+    fn a_part_without_any_element_is_malformed() {
+        for xml in [
+            "",
+            " \n",
+            "not xml",
+            "<?xml version=\"1.0\"?>",
+            "<!-- a -->",
+        ] {
+            assert_eq!(code(xml), WarningCode::XmlMalformed, "{xml}");
+        }
+        assert_eq!(read("<a/>").0, "<a>");
     }
 
     #[test]

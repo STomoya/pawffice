@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::io::{Read, Seek};
 
-use crate::{Limits, Package, Warning, XmlEvent, XmlReader, attribute};
+use crate::{Limits, Package, Warning, WarningCode, XmlEvent, XmlReader, attribute};
 
 /// A link from one part of a file to another.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -43,6 +43,15 @@ impl Relationships {
 
     fn parse(source: &str, part: &str, xml: &str, limits: &Limits) -> Result<Self, Warning> {
         let mut reader = XmlReader::new(part, xml, limits);
+        let root = reader.next_event()?;
+        if !matches!(&root, Some(XmlEvent::Start(root)) if root.local_name().as_ref() == "Relationships")
+        {
+            return Err(Warning {
+                code: WarningCode::XmlMalformed,
+                message: "the part is not a list of relationships".to_owned(),
+                part: Some(part.to_owned()),
+            });
+        }
         let mut by_id = BTreeMap::new();
         while let Some(event) = reader.next_event()? {
             let XmlEvent::Start(element) = event else {
@@ -148,5 +157,18 @@ mod tests {
         assert_eq!(found.of_kind("slide").unwrap().part.as_deref(), Some("a"));
         assert_eq!(found.of_kind("image"), None);
         assert_eq!(found.get("c"), None);
+    }
+
+    #[test]
+    fn rejects_another_root_element() {
+        let xml = "<other><Relationship Id=\"a\" Type=\"b\" Target=\"c\"/></other>";
+        let warning = Relationships::parse("", "x.rels", xml, &Limits::default()).unwrap_err();
+        assert_eq!(warning.code, WarningCode::XmlMalformed);
+        assert_eq!(warning.part.as_deref(), Some("x.rels"));
+    }
+
+    #[test]
+    fn a_part_can_have_no_relationships() {
+        assert_eq!(parse("", &[]).of_kind("slide"), None);
     }
 }

@@ -425,3 +425,22 @@ fn path_and_bytes_give_the_same_pages() {
     assert_eq!(from_bytes.source.file.take(), None);
     assert_eq!(from_bytes.pages, from_path.pages);
 }
+
+#[test]
+fn parts_without_the_expected_content() {
+    for content in ["", "not xml", "<?xml version=\"1.0\"?>", "<other/>"] {
+        for name in ["_rels/.rels", "ppt/main.xml", "ppt/_rels/main.xml.rels"] {
+            let mut parts = deck(&[&titled("a")]);
+            parts.iter_mut().find(|part| part.0 == name).unwrap().1 = content.into();
+            let error = read_bytes(&pack(&parts), &Options::default()).unwrap_err();
+            assert!(
+                matches!(error, Error::InvalidPresentation(_)),
+                "{name}: {error}"
+            );
+        }
+        let graph = read(&deck(&[content, &titled("b")]));
+        assert_eq!(titles(&graph), [(2, "b")], "{content}");
+        let codes: Vec<_> = graph.warnings.iter().map(|warning| warning.code).collect();
+        assert_eq!(codes, [WarningCode::XmlMalformed], "{content}");
+    }
+}

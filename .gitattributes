@@ -1,0 +1,5 @@
+* text=auto eol=lf
+*.snap text eol=lf
+*.json text eol=lf
+*.pptx binary
+tests/regressions/** binary

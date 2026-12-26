@@ -1,0 +1,21 @@
+[package]
+name = "pawffice_pyo3"
+description = "Python binding for pawffice"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lib]
+name = "_core"
+crate-type = ["cdylib"]
+# Tested through pytest, so `cargo test` needs no Python library path.
+test = false
+doctest = false
+
+[dependencies]
+pawffice_pptx.workspace = true
+pyo3.workspace = true
+
+[lints]
+workspace = true

@@ -4,6 +4,7 @@ mod error;
 mod graph;
 mod limits;
 mod package;
+mod relationships;
 mod xml;
 
 pub use error::{Error, Warning, WarningCode};
@@ -13,4 +14,5 @@ pub use graph::{
 };
 pub use limits::Limits;
 pub use package::Package;
-pub use xml::{XmlEvent, XmlReader};
+pub use relationships::{Relationship, Relationships};
+pub use xml::{XmlEvent, XmlReader, attribute, prefixed_attribute};

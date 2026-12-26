@@ -175,6 +175,8 @@ name = "pawffice_pptx"
 version = "0.1.0"
 dependencies = [
  "pawffice_core",
+ "thiserror",
+ "zip",
 ]
 
 [[package]]

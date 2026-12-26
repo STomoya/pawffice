@@ -39,3 +39,13 @@ jobs:
       - if: matrix.recipe == 'msrv'
         run: rustup toolchain install "$(just --evaluate msrv)" --profile minimal
       - run: just ${{ matrix.recipe }}
+
+  # The one required status check, so that renaming a job above never blocks merging.
+  ci-ok:
+    if: always()
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # Without always(), a failure above would skip this job, and GitHub counts a skipped check as passed.
+      - run: test "${{ needs.check.result }}" = success

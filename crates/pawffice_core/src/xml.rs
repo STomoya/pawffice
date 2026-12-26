@@ -70,7 +70,9 @@ impl<'a> XmlReader<'a> {
                 }
                 Ok(Event::Text(part)) if self.depth > 0 => text += &part.xml10_content(),
                 Ok(Event::CData(part)) if self.depth > 0 => text += &part.xml10_content(),
-                Ok(Event::GeneralRef(entity)) => self.push_entity(&entity, &mut text),
+                Ok(Event::GeneralRef(entity)) if self.depth > 0 => {
+                    self.push_entity(&entity, &mut text)
+                }
                 Ok(_) => {}
                 Err(error) => return Err(self.malformed(&error)),
             }
@@ -190,5 +192,13 @@ mod tests {
         for xml in ["<a><b></a>", "<a>", "<a", "<a>x & y</a>", "</a>", "<a>text"] {
             assert_eq!(code(xml), WarningCode::XmlMalformed, "{xml}");
         }
+    }
+
+    #[test]
+    fn ignores_everything_outside_the_root_element() {
+        assert_eq!(
+            read("x&amp;y<a/>&foo;<![CDATA[z]]>"),
+            ("<a>".into(), vec![])
+        );
     }
 }

@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::io::{Read, Seek, SeekFrom};
+use std::io::{self, Read, Seek, SeekFrom};
 
 use zip::ZipReadOptions;
 use zip::read::{Config, OwnedZipFileEntry};
@@ -15,7 +15,6 @@ pub struct Package<R> {
     reader: R,
     /// Never iterated, so its order cannot reach the output.
     entries: HashMap<String, OwnedZipFileEntry>,
-    input_bytes: u64,
     unzipped_bytes_left: u64,
     xml_part_bytes: u64,
 }
@@ -52,7 +51,6 @@ impl<R: Read + Seek> Package<R> {
         Ok(Self {
             reader,
             entries,
-            input_bytes,
             unzipped_bytes_left: limits.total_unzipped_bytes,
             xml_part_bytes: limits.xml_part_bytes,
         })
@@ -81,23 +79,26 @@ impl<R: Read + Seek> Package<R> {
             return Err(total_exceeded());
         }
 
-        let compressed_bytes = entry.compressed_size().min(self.input_bytes);
         let limit = self.xml_part_bytes.min(self.unzipped_bytes_left);
         let mut content = Vec::new();
+        let mut reader = CountingReader {
+            inner: &mut self.reader,
+            bytes_since_seek: 0,
+        };
         let result = entry
             .as_ref()
-            .with_reader(&mut self.reader, ZipReadOptions::new())
+            .with_reader(&mut reader, ZipReadOptions::new())
             .and_then(|file| {
                 let mut file = file.take(limit.saturating_add(1));
                 Ok(file.read_to_end(&mut content)?)
             });
 
         // The sizes in the header can lie, so count what came out. Compressed data can also take
-        // long to read and yield nothing, so it counts when there is more of it.
+        // long to read and yield nothing, so it counts when more of it was read.
         let unzipped_bytes = content.len() as u64;
         self.unzipped_bytes_left = self
             .unzipped_bytes_left
-            .saturating_sub(unzipped_bytes.max(compressed_bytes));
+            .saturating_sub(unzipped_bytes.max(reader.bytes_since_seek));
 
         if unzipped_bytes > self.xml_part_bytes {
             let message = format!("the part has more than {} bytes", self.xml_part_bytes);
@@ -122,13 +123,36 @@ impl<R: Read + Seek> Package<R> {
     }
 }
 
+/// zip seeks to the content of a part right before it reads it, so this counts only the content.
+struct CountingReader<R> {
+    inner: R,
+    bytes_since_seek: u64,
+}
+
+impl<R: Read> Read for CountingReader<R> {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        let count = self.inner.read(buffer)?;
+        self.bytes_since_seek = self.bytes_since_seek.saturating_add(count as u64);
+        Ok(count)
+    }
+}
+
+impl<R: Seek> Seek for CountingReader<R> {
+    fn seek(&mut self, position: SeekFrom) -> io::Result<u64> {
+        self.bytes_since_seek = 0;
+        self.inner.seek(position)
+    }
+}
+
 fn invalid_zip(error: ZipError) -> Error {
     Error::InvalidZip(error.to_string())
 }
 
 /// Office stores a password-protected file as a stream in an OLE container. The formats from before
 /// 2007 are OLE containers too, but have no such stream.
-fn is_encrypted(reader: &mut (impl Read + Seek)) -> std::io::Result<bool> {
+fn is_encrypted(reader: &mut (impl Read + Seek)) -> io::Result<bool> {
+    const CHUNK_BYTES: u64 = 8 * 1024;
+
     reader.seek(SeekFrom::Start(0))?;
     let mut data = Vec::new();
     reader
@@ -138,14 +162,21 @@ fn is_encrypted(reader: &mut (impl Read + Seek)) -> std::io::Result<bool> {
     if data != OLE_MAGIC {
         return Ok(false);
     }
-    reader.read_to_end(&mut data)?;
     let stream_name: Vec<u8> = "EncryptedPackage"
         .encode_utf16()
         .flat_map(u16::to_le_bytes)
         .collect();
-    Ok(data
-        .windows(stream_name.len())
-        .any(|window| window == stream_name))
+    while reader.by_ref().take(CHUNK_BYTES).read_to_end(&mut data)? > 0 {
+        if data
+            .windows(stream_name.len())
+            .any(|window| window == stream_name)
+        {
+            return Ok(true);
+        }
+        // The name can continue in the next chunk.
+        data.drain(..data.len().saturating_sub(stream_name.len()));
+    }
+    Ok(false)
 }
 
 #[cfg(test)]
@@ -267,7 +298,10 @@ mod tests {
 
     #[test]
     fn total_size_limit_stops_reading() {
-        let data = zip(&[("a", &[b' '; 60]), ("b", &[b' '; 40]), ("c", b" ")]);
+        let data = zip_with(
+            CompressionMethod::Stored,
+            &[("a", &[b' '; 60]), ("b", &[b' '; 40]), ("c", b" ")],
+        );
         let limits = Limits {
             total_unzipped_bytes: 100,
             ..Limits::default()
@@ -328,6 +362,21 @@ mod tests {
         assert!(package.read_xml("a").is_ok());
         let warning = package.read_xml("b").unwrap_err();
         assert_eq!(warning.code, WarningCode::TotalSizeExceeded);
+    }
+
+    #[test]
+    fn a_skipped_part_only_uses_up_what_was_read_of_it() {
+        let big = vec![b' '; 1_000_000];
+        let data = zip_with(CompressionMethod::Stored, &[("big", &big), ("ok", b"<a/>")]);
+        let limits = Limits {
+            xml_part_bytes: 100,
+            total_unzipped_bytes: 100_000,
+            ..Limits::default()
+        };
+        let mut package = open(&data, &limits).unwrap();
+        let warning = package.read_xml("big").unwrap_err();
+        assert_eq!(warning.code, WarningCode::PartTooLarge);
+        assert_eq!(package.read_xml("ok").unwrap(), "<a/>");
     }
 
     #[test]
@@ -402,5 +451,22 @@ mod tests {
             .collect();
         let data = zip_with(CompressionMethod::Stored, &[("a", &name)]);
         assert!(open(&data, &Limits::default()).is_ok());
+    }
+
+    /// The search reads the file in chunks, and the name can lie across two of them.
+    #[test]
+    fn finds_the_encrypted_stream_anywhere_without_reading_on() {
+        let name: Vec<u8> = "EncryptedPackage"
+            .encode_utf16()
+            .flat_map(u16::to_le_bytes)
+            .collect();
+        for start in (8160..8210).chain([8, 99_968]) {
+            let mut ole = OLE_MAGIC.to_vec();
+            ole.resize(100_000, 0);
+            ole[start..start + name.len()].copy_from_slice(&name);
+            let mut reader = Cursor::new(ole);
+            assert!(is_encrypted(&mut reader).unwrap(), "{start}");
+            assert!(reader.position() < start as u64 + 20_000, "{start}");
+        }
     }
 }

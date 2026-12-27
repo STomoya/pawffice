@@ -1,6 +1,9 @@
 use quick_xml::events::BytesStart;
 
-use crate::{Arrow, Limits, TextRange, Warning, WarningCode, XmlEvent, XmlReader, attribute};
+use crate::{
+    Arrow, Cell, Limits, TextRange, Warning, WarningCode, XmlEvent, XmlReader, attribute,
+    prefixed_attribute,
+};
 
 /// The shapes of one drawing, as they are written in the file.
 #[derive(Debug, Default)]
@@ -27,6 +30,10 @@ pub struct Shape {
     pub text: String,
     /// A range never contains a line break.
     pub struck: Vec<TextRange>,
+    /// Only for tables.
+    pub rows: Option<Vec<Vec<Cell>>>,
+    /// Only for pictures: ID of the relationship to the image file.
+    pub image: Option<String>,
     /// `None` when the shape does not say. A placeholder can then take it from its layout.
     pub fill: Option<Fill>,
     /// Also `None` when the shape does not say.
@@ -92,6 +99,14 @@ impl Drawing {
     pub fn read(reader: &mut XmlReader, limits: &Limits) -> Result<Self, Warning> {
         let mut drawing = Self::default();
         let mut open: Vec<Open> = Vec::new();
+        let mut left = limits.shapes;
+        let too_many = |reader: &XmlReader| {
+            let message = format!(
+                "only the first {} shapes and cells were read",
+                limits.shapes
+            );
+            reader.warning(WarningCode::TooManyShapes, message)
+        };
         while let Some(event) = reader.next_event()? {
             let element = match event {
                 XmlEvent::Start(element) => element,
@@ -108,7 +123,9 @@ impl Drawing {
                 ("grpSp", _) => ShapeKind::Group,
                 ("nvGrpSpPr" | "grpSpPr", Some(&Open::Group(index))) => {
                     match drawing.shapes.get_mut(index) {
-                        Some(group) => group.read_content(reader)?,
+                        Some(group) => {
+                            group.read_content(reader, &mut left)?;
+                        }
                         None => reader.skip_element()?,
                     }
                     continue;
@@ -129,9 +146,8 @@ impl Drawing {
                     continue;
                 }
             };
-            if drawing.shapes.len() >= limits.shapes {
-                let message = format!("only the first {} shapes were read", limits.shapes);
-                drawing.warn_once(reader.warning(WarningCode::TooManyShapes, message));
+            if left == 0 {
+                drawing.warn_once(too_many(reader));
                 reader.skip_element()?;
                 continue;
             }
@@ -144,19 +160,28 @@ impl Drawing {
                 parent: groups.clone().next_back(),
                 ..Shape::default()
             };
-            if kind != ShapeKind::Group {
-                shape.read_content(reader)?;
-            } else if groups.count() < limits.group_depth {
-                open.push(Open::Group(drawing.shapes.len()));
-            } else {
+            let is_group = kind == ShapeKind::Group;
+            if is_group && groups.count() >= limits.group_depth {
                 let message = format!("groups are nested deeper than {}", limits.group_depth);
                 drawing.warn_once(reader.warning(WarningCode::GroupTooDeep, message));
                 reader.skip_element()?;
                 continue;
             }
+            left -= 1;
+            if is_group {
+                open.push(Open::Group(drawing.shapes.len()));
+            } else if !shape.read_content(reader, &mut left)? {
+                drawing.warn_once(too_many(reader));
+            }
             drawing.shapes.push(shape);
         }
         Ok(drawing)
+    }
+
+    /// Counts what `Limits::shapes` counts.
+    pub fn size(&self) -> usize {
+        let rows = self.shapes.iter().filter_map(|shape| shape.rows.as_ref());
+        self.shapes.len() + rows.flatten().map(|row| 1 + row.len()).sum::<usize>()
     }
 
     /// A hostile drawing can give millions of the same warning.
@@ -168,8 +193,10 @@ impl Drawing {
 }
 
 impl Shape {
-    /// Reads up to the end of the element that `reader` has just entered.
-    fn read_content(&mut self, reader: &mut XmlReader) -> Result<(), Warning> {
+    /// Reads up to the end of the element that `reader` has just entered. `left` is how many rows and
+    /// cells may still be read. Returns `false` when a table has more.
+    fn read_content(&mut self, reader: &mut XmlReader, left: &mut usize) -> Result<bool, Warning> {
+        let mut is_complete = true;
         let mut depth = 0;
         while let Some(event) = reader.next_event()? {
             let element = match event {
@@ -195,8 +222,12 @@ impl Shape {
                     self.read_line(reader)?;
                     continue;
                 }
+                "blipFill" if self.kind == ShapeKind::Picture && self.image.is_none() => {
+                    self.image = read_image(reader)?;
+                    continue;
+                }
                 "txBody" if self.text.is_empty() => {
-                    self.read_text(reader)?;
+                    (self.text, self.struck) = read_text(reader)?;
                     continue;
                 }
                 "cNvPr" => {
@@ -225,7 +256,7 @@ impl Shape {
                         false => Fill::None,
                     });
                 }
-                "graphicData" => {
+                "graphicData" if self.kind == ShapeKind::Shape => {
                     let uri = attribute(&element, "uri").unwrap_or_default();
                     self.kind = match uri.rsplit('/').next() {
                         Some("table") => ShapeKind::Table,
@@ -237,12 +268,18 @@ impl Shape {
                             ShapeKind::Shape
                         }
                     };
+                    if self.kind == ShapeKind::Table {
+                        let rows;
+                        (rows, is_complete) = read_table(reader, left)?;
+                        self.rows = Some(rows);
+                        continue;
+                    }
                 }
                 _ => {}
             }
             reader.skip_element()?;
         }
-        Ok(())
+        Ok(is_complete)
     }
 
     fn read_line(&mut self, reader: &mut XmlReader) -> Result<(), Warning> {
@@ -274,75 +311,207 @@ impl Shape {
         }
         Ok(())
     }
+}
 
-    /// Goes by local names only, so that it also finds the text of equations.
-    fn read_text(&mut self, reader: &mut XmlReader) -> Result<(), Warning> {
-        let mut depth = 0;
-        let mut length = 0;
-        // Depth of each open element with alternatives, and the length of the text before it.
-        let mut alternatives: Vec<(usize, usize)> = Vec::new();
-        let mut has_paragraph = false;
-        let mut in_text = false;
-        let mut struck = false;
-        while let Some(event) = reader.next_event()? {
-            match event {
-                XmlEvent::Start(element) => {
-                    match element.local_name().as_ref() {
-                        "AlternateContent" => alternatives.push((depth, length)),
-                        // The first version with text wins, as it does for shapes.
-                        "Choice" | "Fallback"
-                            if alternatives
-                                .last()
-                                .is_some_and(|&(_, before)| length > before) =>
-                        {
-                            reader.skip_element()?;
-                            continue;
-                        }
-                        "p" if !has_paragraph => has_paragraph = true,
-                        "p" | "br" => {
-                            self.text.push('\n');
-                            length += 1;
-                        }
-                        "r" | "fld" => struck = false,
-                        "rPr" => {
-                            let strike = attribute(&element, "strike");
-                            struck = matches!(strike.as_deref(), Some("sngStrike" | "dblStrike"));
-                        }
-                        "t" => in_text = true,
-                        _ => {}
+/// Goes by local names only, so that it also finds the text of equations.
+fn read_text(reader: &mut XmlReader) -> Result<(String, Vec<TextRange>), Warning> {
+    let (mut text, mut ranges) = (String::new(), Vec::<TextRange>::new());
+    let mut depth = 0;
+    let mut length = 0;
+    // Depth of each open element with alternatives, and the length of the text before it.
+    let mut alternatives: Vec<(usize, usize)> = Vec::new();
+    let mut has_paragraph = false;
+    let mut in_text = false;
+    let mut struck = false;
+    while let Some(event) = reader.next_event()? {
+        match event {
+            XmlEvent::Start(element) => {
+                match element.local_name().as_ref() {
+                    "AlternateContent" => alternatives.push((depth, length)),
+                    // The first version with text wins, as it does for shapes.
+                    "Choice" | "Fallback"
+                        if alternatives
+                            .last()
+                            .is_some_and(|&(_, before)| length > before) =>
+                    {
+                        reader.skip_element()?;
+                        continue;
                     }
-                    depth += 1;
+                    "p" if !has_paragraph => has_paragraph = true,
+                    "p" | "br" => {
+                        text.push('\n');
+                        length += 1;
+                    }
+                    "r" | "fld" => struck = false,
+                    "rPr" => {
+                        let strike = attribute(&element, "strike");
+                        struck = matches!(strike.as_deref(), Some("sngStrike" | "dblStrike"));
+                    }
+                    "t" => in_text = true,
+                    _ => {}
                 }
-                XmlEvent::End if depth == 0 => break,
-                XmlEvent::End => {
-                    depth -= 1;
-                    in_text = false;
-                    alternatives.pop_if(|(opened, _)| *opened == depth);
-                }
-                XmlEvent::Text(text) if in_text => {
-                    self.text += &text;
-                    for (index, line) in text.split('\n').enumerate() {
-                        if index > 0 {
-                            length += 1;
-                        }
-                        let start = length;
-                        length += line.chars().count();
-                        if struck && length > start {
-                            match self.struck.last_mut() {
-                                Some([_, end]) if *end == start => *end = length,
-                                _ => self.struck.push([start, length]),
-                            }
+                depth += 1;
+            }
+            XmlEvent::End if depth == 0 => break,
+            XmlEvent::End => {
+                depth -= 1;
+                in_text = false;
+                alternatives.pop_if(|(opened, _)| *opened == depth);
+            }
+            XmlEvent::Text(piece) if in_text => {
+                text += &piece;
+                for (index, line) in piece.split('\n').enumerate() {
+                    if index > 0 {
+                        length += 1;
+                    }
+                    let start = length;
+                    length += line.chars().count();
+                    if struck && length > start {
+                        match ranges.last_mut() {
+                            Some([_, end]) if *end == start => *end = length,
+                            _ => ranges.push([start, length]),
                         }
                     }
                 }
-                XmlEvent::Text(_) => {}
+            }
+            XmlEvent::Text(_) => {}
+        }
+    }
+    if text.chars().all(|character| character == '\n') {
+        text.clear();
+    }
+    Ok((text, ranges))
+}
+
+/// The rows of a table, and whether all of them were read. `reader` is inside the element around it.
+fn read_table(reader: &mut XmlReader, left: &mut usize) -> Result<(Vec<Vec<Cell>>, bool), Warning> {
+    let mut rows = Vec::new();
+    let mut is_complete = true;
+    let mut depth = 0;
+    while let Some(event) = reader.next_event()? {
+        let element = match event {
+            XmlEvent::Start(element) => element,
+            XmlEvent::End if depth == 0 => break,
+            XmlEvent::End => {
+                depth -= 1;
+                continue;
+            }
+            XmlEvent::Text(_) => continue,
+        };
+        match element.local_name().as_ref() {
+            "tbl" => depth += 1,
+            "tr" if *left > 0 => {
+                *left -= 1;
+                rows.push(read_row(reader, left, &mut is_complete)?);
+            }
+            name => {
+                is_complete &= name != "tr";
+                reader.skip_element()?;
             }
         }
-        if self.text.chars().all(|character| character == '\n') {
-            self.text.clear();
-        }
-        Ok(())
     }
+    for (rows_below, row) in (1..).zip(rows.iter_mut().rev()) {
+        for cell in row {
+            cell.row_span = cell.row_span.min(rows_below);
+        }
+    }
+    Ok((rows, is_complete))
+}
+
+fn read_row(
+    reader: &mut XmlReader,
+    left: &mut usize,
+    is_complete: &mut bool,
+) -> Result<Vec<Cell>, Warning> {
+    let mut cells: Vec<(u32, Cell)> = Vec::new();
+    let mut columns = 0_u32;
+    while let Some(event) = reader.next_event()? {
+        let element = match event {
+            XmlEvent::Start(element) => element,
+            XmlEvent::End => break,
+            XmlEvent::Text(_) => continue,
+        };
+        if element.local_name().as_ref() != "tc" {
+            reader.skip_element()?;
+            continue;
+        }
+        let column = columns;
+        columns = columns.saturating_add(1);
+        // Another cell covers this one.
+        if is_true(&element, "hMerge") || is_true(&element, "vMerge") {
+            reader.skip_element()?;
+            continue;
+        }
+        if *left == 0 {
+            *is_complete = false;
+            reader.skip_element()?;
+            continue;
+        }
+        *left -= 1;
+        let span = |name| {
+            let span = attribute(&element, name).and_then(|span| span.parse().ok());
+            span.unwrap_or(1).max(1)
+        };
+        let (row_span, col_span) = (span("rowSpan"), span("gridSpan"));
+        let (text, struck) = read_cell_text(reader)?;
+        let cell = Cell {
+            text,
+            struck,
+            row_span,
+            col_span,
+        };
+        cells.push((column, cell));
+    }
+    let cells = cells.into_iter().map(|(column, mut cell)| {
+        cell.col_span = cell.col_span.min(columns - column);
+        cell
+    });
+    Ok(cells.collect())
+}
+
+fn read_cell_text(reader: &mut XmlReader) -> Result<(String, Vec<TextRange>), Warning> {
+    let mut found = Default::default();
+    while let Some(event) = reader.next_event()? {
+        match event {
+            XmlEvent::Start(element) if element.local_name().as_ref() == "txBody" => {
+                found = read_text(reader)?;
+            }
+            XmlEvent::Start(_) => reader.skip_element()?,
+            XmlEvent::End => break,
+            XmlEvent::Text(_) => {}
+        }
+    }
+    Ok(found)
+}
+
+/// ID of the relationship to the image. PowerPoint can store an SVG image without a copy in an older
+/// format.
+fn read_image(reader: &mut XmlReader) -> Result<Option<String>, Warning> {
+    let id =
+        |element: &BytesStart| prefixed_attribute(element, "embed").filter(|id| !id.is_empty());
+    let (mut image, mut svg) = (None, None);
+    let mut depth = 0;
+    while let Some(event) = reader.next_event()? {
+        match event {
+            XmlEvent::Start(element) => {
+                match element.local_name().as_ref() {
+                    // An effect can lay another image over the picture.
+                    "blipFill" => {
+                        reader.skip_element()?;
+                        continue;
+                    }
+                    "blip" => image = id(&element),
+                    "svgBlip" => svg = id(&element),
+                    _ => {}
+                }
+                depth += 1;
+            }
+            XmlEvent::End if depth == 0 => break,
+            XmlEvent::End => depth -= 1,
+            XmlEvent::Text(_) => {}
+        }
+    }
+    Ok(image.or(svg))
 }
 
 /// `None` unless the element has both an offset and a size.
@@ -668,6 +837,222 @@ mod tests {
             );
             assert_eq!(shape.transform.unwrap().offset, [1, 2]);
         }
+    }
+
+    fn table_with(content: &str, limits: &Limits) -> Drawing {
+        let content = format!(
+            "<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id='9'/></p:nvGraphicFramePr><a:graphic>\
+             <a:graphicData uri='x/table'><a:tbl><a:tblPr/><a:tblGrid><a:gridCol w='1'/></a:tblGrid>{content}</a:tbl>\
+             </a:graphicData></a:graphic></p:graphicFrame>"
+        );
+        read_with(&(content + &sp("10", "")), limits)
+    }
+
+    fn tc(attributes: &str, text: &str) -> String {
+        format!(
+            "<a:tc {attributes}><a:txBody><a:bodyPr/><a:p><a:r><a:t>{text}</a:t></a:r></a:p></a:txBody><a:tcPr><a:solidFill/></a:tcPr></a:tc>"
+        )
+    }
+
+    fn tr(cells: &[String]) -> String {
+        format!("<a:tr h='1'>{}<a:extLst/></a:tr>", cells.concat())
+    }
+
+    /// Text, row span and column span.
+    fn cells(drawing: &Drawing) -> Vec<Vec<(&str, u32, u32)>> {
+        let rows = drawing.shapes[0].rows.as_ref().unwrap().iter();
+        rows.map(|row| {
+            row.iter()
+                .map(|cell| (&*cell.text, cell.row_span, cell.col_span))
+                .collect()
+        })
+        .collect()
+    }
+
+    #[test]
+    fn a_table_with_merged_cells() {
+        let content = tr(&[
+            tc("rowSpan='2'", "a"),
+            tc("gridSpan='2'", "b"),
+            tc("hMerge='1'", "x"),
+        ]) + &tr(&[tc("vMerge='true'", "x"), tc("", "c"), tc("hMerge='0'", "d")])
+            + &tr(&[tc("", "e"), tc("rowSpan='1' gridSpan='1'", "f"), tc("", "")]);
+        let drawing = table_with(&content, &Limits::default());
+        assert_eq!(drawing.warnings, []);
+        assert_eq!(
+            cells(&drawing),
+            [
+                vec![("a", 2, 1), ("b", 1, 2)],
+                vec![("c", 1, 1), ("d", 1, 1)],
+                vec![("e", 1, 1), ("f", 1, 1), ("", 1, 1)],
+            ]
+        );
+        assert_eq!(
+            (drawing.shapes[0].kind, &*drawing.shapes[0].text),
+            (ShapeKind::Table, "")
+        );
+        assert_eq!(drawing.shapes[1].rows, None);
+    }
+
+    #[test]
+    fn a_cell_spans_no_more_than_the_table_has() {
+        let content = tr(&[
+            tc("", "a"),
+            tc("gridSpan='4294967295' rowSpan='99'", "b"),
+            tc("hMerge='1'", ""),
+        ]) + &tr(&[
+            tc("gridSpan='0' rowSpan='0'", "c"),
+            tc("gridSpan='-1' rowSpan='x'", "d"),
+            tc("gridSpan='9'", "e"),
+        ]);
+        let drawing = table_with(&content, &Limits::default());
+        assert_eq!(
+            cells(&drawing),
+            [
+                vec![("a", 1, 1), ("b", 2, 2)],
+                vec![("c", 1, 1), ("d", 1, 1), ("e", 1, 1)]
+            ]
+        );
+    }
+
+    #[test]
+    fn the_text_of_a_cell() {
+        let cell = "<a:tc><a:txBody><a:p><a:r><a:rPr strike='sngStrike'/><a:t>旧</a:t></a:r><a:r><a:t>新</a:t></a:r></a:p>\
+                    <a:p><a:r><a:t>b</a:t></a:r></a:p></a:txBody></a:tc><a:tc/>";
+        let drawing = table_with(&tr(&[cell.into()]), &Limits::default());
+        let cell = |text: &str, struck| Cell {
+            text: text.into(),
+            struck,
+            row_span: 1,
+            col_span: 1,
+        };
+        let expected = vec![vec![cell("旧新\nb", vec![[0, 1]]), cell("", vec![])]];
+        assert_eq!(drawing.shapes[0].rows, Some(expected));
+        assert_eq!(
+            table_with("", &Limits::default()).shapes[0].rows,
+            Some(vec![])
+        );
+    }
+
+    #[test]
+    fn rows_and_cells_count_as_shapes() {
+        let row = || tr(&[tc("", "a"), tc("", "b")]);
+        let content = row() + &row();
+        for (shapes, sizes, is_complete) in [
+            (8, vec![2, 2], true),
+            (7, vec![2, 2], false),
+            (6, vec![2, 1], false),
+            (5, vec![2, 0], false),
+            (4, vec![2], false),
+            (1, vec![], false),
+        ] {
+            let limits = Limits {
+                shapes,
+                ..Limits::default()
+            };
+            let drawing = table_with(&content, &limits);
+            let found: Vec<_> = cells(&drawing).iter().map(Vec::len).collect();
+            assert_eq!(found, sizes, "{shapes}");
+            assert_eq!(drawing.size(), shapes);
+            assert_eq!(drawing.shapes.len(), if is_complete { 2 } else { 1 });
+            assert_eq!(drawing.warnings.len(), usize::from(!is_complete));
+            assert!(
+                drawing
+                    .warnings
+                    .iter()
+                    .all(|it| it.code == WarningCode::TooManyShapes)
+            );
+        }
+    }
+
+    #[test]
+    fn a_cut_off_table_warns_without_another_shape() {
+        let row = tr(&[tc("", "a"), tc("", "b")]);
+        let xml = |rows: &str| {
+            format!(
+                "<p:graphicFrame><a:graphic><a:graphicData uri='x/table'><a:tbl>{rows}</a:tbl></a:graphicData></a:graphic></p:graphicFrame>"
+            )
+        };
+        for (shapes, expected) in [(7, 0), (6, 1), (4, 1), (3, 1)] {
+            let limits = Limits {
+                shapes,
+                ..Limits::default()
+            };
+            let drawing = read_with(&xml(&row.repeat(2)), &limits);
+            assert_eq!(drawing.warnings.len(), expected, "{shapes}");
+        }
+    }
+
+    #[test]
+    fn the_image_of_a_picture() {
+        let svg = "<a:extLst><a:ext uri='other'><x:y r:embed='rId8'/></a:ext><a:ext uri='u'><asvg:svgBlip r:embed='rId9'/></a:ext></a:extLst>";
+        for (blip, expected) in [
+            ("<a:blip r:embed='rId1'/>".to_owned(), Some("rId1")),
+            (
+                format!("<a:blip r:embed='rId1'>{svg}</a:blip>"),
+                Some("rId1"),
+            ),
+            (format!("<a:blip r:embed=''>{svg}</a:blip>"), Some("rId9")),
+            (format!("<a:blip>{svg}</a:blip>"), Some("rId9")),
+            ("<a:blip r:link='rId1'/>".to_owned(), None),
+            ("<a:blip r:embed=''/>".to_owned(), None),
+            ("<a:stretch/>".to_owned(), None),
+        ] {
+            let shape = one(&format!(
+                "<p:pic><p:nvPicPr><p:cNvPr id='1'/></p:nvPicPr><p:blipFill>{blip}<a:srcRect/></p:blipFill>\
+                 <p:spPr><a:prstGeom prst='rect'/><a:blipFill><a:blip r:embed='rId7'/></a:blipFill></p:spPr></p:pic>"
+            ));
+            assert_eq!(shape.image.as_deref(), expected.or(Some("rId7")), "{blip}");
+            assert_eq!(shape.geometry.as_deref(), Some("rect"));
+        }
+        let filled = one(&sp(
+            "1",
+            "<p:spPr><a:blipFill><a:blip r:embed='rId1'/></a:blipFill></p:spPr>",
+        ));
+        assert_eq!(filled.image, None);
+    }
+
+    #[test]
+    fn an_image_laid_over_a_picture_is_not_its_image() {
+        let svg = |id: &str| {
+            format!("<a:extLst><a:ext uri='u'><asvg:svgBlip r:embed='{id}'/></a:ext></a:extLst>")
+        };
+        for (own, extension, overlay, expected) in [
+            (
+                "r:embed='rId1'",
+                String::new(),
+                "r:embed='rId2'",
+                Some("rId1"),
+            ),
+            (
+                "r:embed='rId1'",
+                String::new(),
+                "r:link='rId2'",
+                Some("rId1"),
+            ),
+            ("r:link='rId1'", String::new(), "r:embed='rId2'", None),
+            ("", svg("rId3"), "r:embed='rId2'", Some("rId3")),
+        ] {
+            let overlay_svg = svg("rId4");
+            let shape = one(&format!(
+                "<p:pic><p:blipFill><a:blip {own}><a:fillOverlay><a:blipFill><a:blip {overlay}>{overlay_svg}</a:blip></a:blipFill></a:fillOverlay>\
+                 {extension}</a:blip></p:blipFill></p:pic>"
+            ));
+            assert_eq!(shape.image.as_deref(), expected, "{own} {overlay}");
+        }
+    }
+
+    #[test]
+    fn only_a_frame_can_be_a_table() {
+        let graphic = "<a:graphic><a:graphicData uri='x/table'/></a:graphic>";
+        let group = one(&format!(
+            "<p:grpSp><p:grpSpPr>{graphic}</p:grpSpPr></p:grpSp>"
+        ));
+        assert_eq!((group.kind, group.rows), (ShapeKind::Group, None));
+        assert_eq!(
+            one(&format!("<p:pic>{graphic}</p:pic>")).kind,
+            ShapeKind::Picture
+        );
     }
 
     #[test]

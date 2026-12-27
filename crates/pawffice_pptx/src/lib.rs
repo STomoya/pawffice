@@ -4,15 +4,18 @@ mod layout;
 mod presentation;
 mod slide;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::File;
 use std::io::{BufReader, Cursor, Read, Seek};
 use std::path::Path;
 
-use pawffice_core::{FORMAT_VERSION, Graph, Limits, Package, Source, Unit};
+use pawffice_core::{
+    FORMAT_VERSION, Graph, Limits, NodeKind, Package, Page, Source, Unit, Warning, WarningCode,
+};
 
 use crate::layout::{Parts, exceeds_total_size};
 use crate::presentation::Presentation;
+use crate::slide::Images;
 
 #[derive(Debug, Clone, Default)]
 pub struct Options {
@@ -61,19 +64,22 @@ fn read(reader: impl Read + Seek, file: Option<String>, options: &Options) -> Re
     }
 
     let mut pages = Vec::new();
+    let mut images = Vec::new();
+    let mut can_read_more = true;
     let mut warnings = presentation.warnings;
     for (index, slide) in (1..).zip(presentation.slides) {
         if !chosen.contains(&index) {
             continue;
         }
         let known = warnings.len();
-        let page = slide.and_then(|part| slide::read(&mut parts, index, &part));
+        let slide = slide.and_then(|part| slide::read(&mut parts, index, &part));
         warnings.append(&mut parts.warnings);
         let mut stop = false;
-        match page {
-            Ok(page) => {
-                stop = exceeds_total_size(&page.warnings);
-                pages.push(page);
+        match slide {
+            Ok(slide) => {
+                stop = exceeds_total_size(&slide.page.warnings);
+                pages.push(slide.page);
+                images.push(slide.images);
             }
             Err(mut warning) => {
                 warning.message = format!("slide {index}: {}", warning.message);
@@ -81,8 +87,13 @@ fn read(reader: impl Read + Seek, file: Option<String>, options: &Options) -> Re
             }
         }
         if stop || exceeds_total_size(warnings.iter().skip(known)) {
+            can_read_more = false;
             break;
         }
+    }
+    // Images come last, so that large ones cannot use up the limit before all text is read.
+    if can_read_more {
+        warnings.extend(hash_images(&mut parts, &mut pages, images));
     }
 
     Ok(Graph {
@@ -94,4 +105,41 @@ fn read(reader: impl Read + Seek, file: Option<String>, options: &Options) -> Re
         pages,
         warnings,
     })
+}
+
+/// Returns the warning that no more images can be read, if there is one.
+fn hash_images<R: Read + Seek>(
+    parts: &mut Parts<R>,
+    pages: &mut [Page],
+    images: Vec<Images>,
+) -> Option<Warning> {
+    let mut known: BTreeMap<String, Result<String, Warning>> = BTreeMap::new();
+    for (page, images) in pages.iter_mut().zip(images) {
+        let mut hashes = Vec::new();
+        let mut stop = None;
+        for part in images.parts {
+            let result = known
+                .entry(part)
+                .or_insert_with_key(|part| parts.hash(part));
+            if let Err(warning) = result {
+                if warning.code == WarningCode::TotalSizeExceeded {
+                    stop = Some(warning.clone());
+                    break;
+                }
+                page.warnings.push(warning.clone());
+            }
+            hashes.push(result.as_ref().ok().cloned());
+        }
+        let pictures = page
+            .nodes
+            .iter_mut()
+            .filter(|node| node.kind == NodeKind::Picture);
+        for (node, image) in pictures.zip(images.of_pictures) {
+            node.image_hash = image.and_then(|image| hashes.get(image)?.clone());
+        }
+        if stop.is_some() {
+            return stop;
+        }
+    }
+    None
 }

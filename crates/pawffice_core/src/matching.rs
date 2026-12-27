@@ -130,7 +130,7 @@ impl Drawing {
                 bbox: position.bbox,
                 rotation: position.rotation,
                 label,
-                rows: None,
+                rows: shape.rows.clone(),
                 image_hash: None,
             });
         }

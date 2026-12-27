@@ -34,6 +34,11 @@ impl Relationships {
         self.by_id.get(id)
     }
 
+    /// The part of the first relationship of this kind.
+    pub fn part_of_kind(&self, kind: &str) -> Option<&str> {
+        self.of_kind(kind)?.part.as_deref()
+    }
+
     /// The one with the lowest ID, if there are several.
     pub fn of_kind(&self, kind: &str) -> Option<&Relationship> {
         self.by_id

@@ -5,6 +5,7 @@ mod error;
 mod graph;
 mod limits;
 mod matching;
+mod mermaid;
 mod package;
 mod position;
 mod relationships;
@@ -17,6 +18,7 @@ pub use graph::{
     Node, NodeKind, Page, PageKind, Source, TextRange, Unit,
 };
 pub use limits::Limits;
+pub use mermaid::Mermaid;
 pub use package::Package;
 pub use position::Position;
 pub use relationships::{Relationship, Relationships};

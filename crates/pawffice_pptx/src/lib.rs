@@ -1,5 +1,6 @@
 //! Reads PowerPoint files into a pawffice graph.
 
+mod layout;
 mod presentation;
 mod slide;
 
@@ -10,6 +11,7 @@ use std::path::Path;
 
 use pawffice_core::{FORMAT_VERSION, Graph, Limits, Package, Source, Unit, WarningCode};
 
+use crate::layout::Parts;
 use crate::presentation::Presentation;
 
 #[derive(Debug, Clone, Default)]
@@ -48,6 +50,7 @@ fn read(reader: impl Read + Seek, file: Option<String>, options: &Options) -> Re
     let limits = &options.limits;
     let mut package = Package::open(reader, limits)?;
     let presentation = Presentation::read(&mut package, limits)?;
+    let mut parts = Parts::new(package, limits);
     let count = presentation.slides.len();
     let chosen: BTreeSet<usize> = match &options.pages {
         Some(pages) => pages.iter().copied().collect(),
@@ -63,10 +66,8 @@ fn read(reader: impl Read + Seek, file: Option<String>, options: &Options) -> Re
         if !chosen.contains(&index) {
             continue;
         }
-        let page = slide.and_then(|part| {
-            let xml = package.read_xml(&part)?;
-            slide::read(index, &part, &xml, limits)
-        });
+        let page = slide.and_then(|part| slide::read(&mut parts, index, &part));
+        warnings.append(&mut parts.warnings);
         match page {
             Ok(page) => pages.push(page),
             Err(mut warning) => {

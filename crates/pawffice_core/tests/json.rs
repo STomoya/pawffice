@@ -133,5 +133,6 @@ fn names_of_all_values() {
         "xml_unknown_entity",
         "group_too_deep",
         "too_many_shapes",
+        "position_missing",
     ]);
 }

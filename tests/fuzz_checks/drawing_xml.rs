@@ -26,6 +26,11 @@ pub fn check(data: &[u8]) {
             assert!(parent < index);
             assert_eq!(drawing.shapes[parent].kind, ShapeKind::Group);
         }
+        if let Some(position) = drawing.position(shape) {
+            let [_, _, width, height] = position.bbox;
+            assert!(width >= 0 && height >= 0);
+            assert!((0.0..360.0).contains(&position.rotation));
+        }
         let text: Vec<char> = shape.text.chars().collect();
         let mut previous_end = 0;
         for &[start, end] in &shape.struck {

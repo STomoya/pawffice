@@ -5,6 +5,7 @@ mod error;
 mod graph;
 mod limits;
 mod package;
+mod position;
 mod relationships;
 mod xml;
 
@@ -16,5 +17,6 @@ pub use graph::{
 };
 pub use limits::Limits;
 pub use package::Package;
+pub use position::Position;
 pub use relationships::{Relationship, Relationships};
 pub use xml::{XmlEvent, XmlReader, attribute, prefixed_attribute};

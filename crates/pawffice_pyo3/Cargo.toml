@@ -14,6 +14,7 @@ test = false
 doctest = false
 
 [dependencies]
+pawffice_core.workspace = true
 pawffice_pptx.workspace = true
 pyo3.workspace = true
 

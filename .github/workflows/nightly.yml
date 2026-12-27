@@ -34,17 +34,23 @@ jobs:
       # The ready-made binary is built for musl, and so would be the targets, where the sanitizer does not work.
       - run: cargo "+$(just --evaluate nightly)" install cargo-fuzz@0.13.2 --locked
       # A cache is never changed, so each run saves a new one and starts from the latest.
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - id: restore
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: fuzz/corpus/${{ matrix.target }}
-          key: fuzz-corpus-${{ matrix.target }}-${{ github.run_id }}
+          path: |
+            fuzz/corpus/${{ matrix.target }}/*
+            !fuzz/corpus/${{ matrix.target }}/seed_*
+          key: fuzz-corpus-${{ matrix.target }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: fuzz-corpus-${{ matrix.target }}-
       - run: just fuzz ${{ matrix.target }} ${{ github.event_name == 'pull_request' && 60 || 1800 }}
-      - if: always()
+      # Without the restored inputs, this would replace them with almost nothing.
+      - if: always() && steps.restore.outcome == 'success'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: fuzz/corpus/${{ matrix.target }}
-          key: fuzz-corpus-${{ matrix.target }}-${{ github.run_id }}
+          path: |
+            fuzz/corpus/${{ matrix.target }}/*
+            !fuzz/corpus/${{ matrix.target }}/seed_*
+          key: fuzz-corpus-${{ matrix.target }}-${{ github.run_id }}-${{ github.run_attempt }}
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

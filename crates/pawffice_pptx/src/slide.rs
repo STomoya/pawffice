@@ -79,6 +79,7 @@ fn find_images(drawing: &mut Drawing, links: &Relationships, part: &str) -> Imag
     let mut images = Images::default();
     // Many pictures can share an image, and a hostile file can give it a very long name.
     let mut known: BTreeMap<&str, Option<usize>> = BTreeMap::new();
+    let mut positions: BTreeMap<&str, usize> = BTreeMap::new();
     let mut missing = 0;
     let pictures = drawing
         .shapes
@@ -92,8 +93,12 @@ fn find_images(drawing: &mut Drawing, links: &Relationships, part: &str) -> Imag
                     return None;
                 };
                 // Images outside the file are never opened.
-                images.parts.push(link.part.clone()?);
-                images.parts.len().checked_sub(1)
+                let part = link.part.as_deref()?;
+                let position = *positions.entry(part).or_insert(images.parts.len());
+                if position == images.parts.len() {
+                    images.parts.push(part.to_owned());
+                }
+                Some(position)
             })
         });
         images.of_pictures.push(image);

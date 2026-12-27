@@ -1094,6 +1094,27 @@ fn a_missing_image_warns_once_on_each_page() {
 }
 
 #[test]
+fn two_links_to_one_image() {
+    let content =
+        slide(&(picture("rId1") + &picture("rId2") + &picture("rId3") + &picture("rId4")));
+    let mut parts = deck(&[&content]);
+    link(
+        &mut parts,
+        1,
+        &[
+            ("rId1", "image", "../media/none.png"),
+            ("rId2", "image", "/ppt/media/none.png"),
+            ("rId3", "image", "../media/a.png"),
+            ("rId4", "image", "/ppt/media/a.png"),
+        ],
+    );
+    parts.push(("ppt/media/a.png".into(), "abc".into()));
+    let page = &read(&parts).pages[0];
+    assert_eq!(hashes(page), [None, None, Some(ABC), Some(ABC)]);
+    assert_eq!(codes(&page.warnings), [WarningCode::PartMissing]);
+}
+
+#[test]
 fn an_image_without_a_link_or_outside_the_file() {
     let content =
         slide(&(picture("rId8") + &picture("rId8") + &picture("rId1") + &picture("rId9")));

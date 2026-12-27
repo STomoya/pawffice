@@ -495,6 +495,11 @@ fn read_image(reader: &mut XmlReader) -> Result<Option<String>, Warning> {
         match event {
             XmlEvent::Start(element) => {
                 match element.local_name().as_ref() {
+                    // An effect can lay another image over the picture.
+                    "blipFill" => {
+                        reader.skip_element()?;
+                        continue;
+                    }
                     "blip" => image = id(&element),
                     "svgBlip" => svg = id(&element),
                     _ => {}
@@ -1005,6 +1010,36 @@ mod tests {
             "<p:spPr><a:blipFill><a:blip r:embed='rId1'/></a:blipFill></p:spPr>",
         ));
         assert_eq!(filled.image, None);
+    }
+
+    #[test]
+    fn an_image_laid_over_a_picture_is_not_its_image() {
+        let svg = |id: &str| {
+            format!("<a:extLst><a:ext uri='u'><asvg:svgBlip r:embed='{id}'/></a:ext></a:extLst>")
+        };
+        for (own, extension, overlay, expected) in [
+            (
+                "r:embed='rId1'",
+                String::new(),
+                "r:embed='rId2'",
+                Some("rId1"),
+            ),
+            (
+                "r:embed='rId1'",
+                String::new(),
+                "r:link='rId2'",
+                Some("rId1"),
+            ),
+            ("r:link='rId1'", String::new(), "r:embed='rId2'", None),
+            ("", svg("rId3"), "r:embed='rId2'", Some("rId3")),
+        ] {
+            let overlay_svg = svg("rId4");
+            let shape = one(&format!(
+                "<p:pic><p:blipFill><a:blip {own}><a:fillOverlay><a:blipFill><a:blip {overlay}>{overlay_svg}</a:blip></a:blipFill></a:fillOverlay>\
+                 {extension}</a:blip></p:blipFill></p:pic>"
+            ));
+            assert_eq!(shape.image.as_deref(), expected, "{own} {overlay}");
+        }
     }
 
     #[test]

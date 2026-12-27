@@ -229,6 +229,8 @@ impl Shape {
     fn read_text(&mut self, reader: &mut XmlReader) -> Result<(), Warning> {
         let mut depth = 0;
         let mut length = 0;
+        // Depth of each open element with alternatives, and the length of the text before it.
+        let mut alternatives: Vec<(usize, usize)> = Vec::new();
         let mut has_paragraph = false;
         let mut in_text = false;
         let mut struck = false;
@@ -236,7 +238,13 @@ impl Shape {
             match event {
                 XmlEvent::Start(element) => {
                     match element.local_name().as_ref() {
-                        "Fallback" => {
+                        "AlternateContent" => alternatives.push((depth, length)),
+                        // The first version with text wins, as it does for shapes.
+                        "Choice" | "Fallback"
+                            if alternatives
+                                .last()
+                                .is_some_and(|&(_, before)| length > before) =>
+                        {
                             reader.skip_element()?;
                             continue;
                         }
@@ -259,15 +267,21 @@ impl Shape {
                 XmlEvent::End => {
                     depth -= 1;
                     in_text = false;
+                    alternatives.pop_if(|(opened, _)| *opened == depth);
                 }
                 XmlEvent::Text(text) if in_text => {
-                    let start = length;
-                    length += text.chars().count();
                     self.text += &text;
-                    if struck {
-                        match self.struck.last_mut() {
-                            Some([_, end]) if *end == start => *end = length,
-                            _ => self.struck.push([start, length]),
+                    for (index, line) in text.split('\n').enumerate() {
+                        if index > 0 {
+                            length += 1;
+                        }
+                        let start = length;
+                        length += line.chars().count();
+                        if struck && length > start {
+                            match self.struck.last_mut() {
+                                Some([_, end]) if *end == start => *end = length,
+                                _ => self.struck.push([start, length]),
+                            }
                         }
                     }
                 }
@@ -711,6 +725,55 @@ mod tests {
             text(&format!("<a:p>{}</a:p>", run("sngStrike", ""))),
             (String::new(), vec![])
         );
+    }
+
+    #[test]
+    fn struck_ranges_stop_at_a_line_break_inside_a_run() {
+        for line_break in ["\n", "&#10;"] {
+            let content = format!(
+                "<a:p><a:r><a:rPr strike='sngStrike'/><a:t>{line_break}ab{line_break}{line_break}図d{line_break}</a:t></a:r></a:p>"
+            );
+            assert_eq!(
+                text(&content),
+                ("\nab\n\n図d\n".into(), vec![[1, 3], [5, 7]])
+            );
+        }
+    }
+
+    #[test]
+    fn reads_one_of_several_alternatives_in_a_text() {
+        let run = |text: &str| format!("<a:r><a:t>{text}</a:t></a:r>");
+        let alternatives = |choices: &[&str], fallback: &str| {
+            let choices: String = choices
+                .iter()
+                .map(|choice| format!("<mc:Choice>{choice}</mc:Choice>"))
+                .collect();
+            format!(
+                "<mc:AlternateContent>{choices}<mc:Fallback>{fallback}</mc:Fallback></mc:AlternateContent>"
+            )
+        };
+        let (a, b, c) = (run("a"), run("b"), run("c"));
+        for (content, expected) in [
+            (alternatives(&[&a, &b], &c), "a"),
+            (alternatives(&["<x:y/>", &b], &c), "b"),
+            (alternatives(&["<x:y/>"], &c), "c"),
+            (alternatives(&[&alternatives(&[&a], &b)], &c), "a"),
+            (alternatives(&[&alternatives(&["<x:y/>"], "")], &c), "c"),
+            (
+                alternatives(&[&a], &b) + &alternatives(&["<x:y/>"], &c) + &b,
+                "acb",
+            ),
+            (
+                alternatives(&[&(run("a") + &alternatives(&["<x:y/>"], ""))], &c),
+                "a",
+            ),
+        ] {
+            assert_eq!(
+                text(&format!("<a:p>{content}</a:p>")).0,
+                expected,
+                "{content}"
+            );
+        }
     }
 
     #[test]

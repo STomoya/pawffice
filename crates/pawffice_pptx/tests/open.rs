@@ -1001,3 +1001,323 @@ fn reading_stops_at_the_total_size_limit_in_any_part() {
         assert_eq!(found, [WarningCode::TotalSizeExceeded], "{name}");
     }
 }
+
+fn picture(image: &str) -> String {
+    format!("<p:pic><p:blipFill><a:blip r:embed=\"{image}\"/></p:blipFill>{POSITION}</p:pic>")
+}
+
+/// Adds a part, and the relationships of a slide with ID, type and target.
+fn link(parts: &mut Parts, slide: usize, links: &[(&str, &str, &str)]) {
+    let links: String = links
+        .iter()
+        .map(|(id, kind, target)| {
+            format!("<Relationship Id=\"{id}\" Type=\"/{kind}\" Target=\"{target}\"/>")
+        })
+        .collect();
+    let name = format!("ppt/slides/_rels/part{slide}.xml.rels");
+    parts.push((name, format!("<Relationships>{links}</Relationships>")));
+}
+
+const ABC: &str = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+
+fn hashes(page: &pawffice_core::Page) -> Vec<Option<&str>> {
+    let pictures = page
+        .nodes
+        .iter()
+        .filter(|node| node.kind == NodeKind::Picture);
+    pictures.map(|node| node.image_hash.as_deref()).collect()
+}
+
+#[test]
+fn a_table_is_a_node_with_rows() {
+    let table = "<p:graphicFrame><p:xfrm><a:off x=\"1\" y=\"2\"/><a:ext cx=\"3\" cy=\"4\"/></p:xfrm><a:graphic><a:graphicData uri=\"x/table\"><a:tbl>\
+         <a:tr><a:tc gridSpan=\"2\"><a:txBody><a:p><a:r><a:t>a</a:t></a:r></a:p></a:txBody></a:tc><a:tc hMerge=\"1\"/></a:tr>\
+         </a:tbl></a:graphicData></a:graphic></p:graphicFrame>";
+    let graph = read(&deck(&[&slide(table)]));
+    let node = &graph.pages[0].nodes[0];
+    let cell = &node.rows.as_ref().unwrap()[0][0];
+    assert_eq!(
+        (node.kind, &*cell.text, cell.col_span),
+        (NodeKind::Table, "a", 2)
+    );
+    assert_eq!(node.rows.as_ref().unwrap()[0].len(), 1);
+}
+
+#[test]
+fn pictures_have_the_hash_of_their_image() {
+    // A connector and a shape in between, so that nodes and shapes do not line up.
+    let content = slide(
+        &(ARROW.to_owned()
+            + &picture("rId1")
+            + &shape("x", "", "a")
+            + &picture("rId2")
+            + &picture("rId1")),
+    );
+    let mut parts = deck(&[&content, &slide(&picture("rId7"))]);
+    link(
+        &mut parts,
+        2,
+        &[
+            ("rId1", "image", "../media/a.png"),
+            ("rId2", "image", "../media/b.png"),
+        ],
+    );
+    link(&mut parts, 1, &[("rId7", "image", "/ppt/media/a.png")]);
+    parts.push(("ppt/media/a.png".into(), "abc".into()));
+    parts.push(("ppt/media/b.png".into(), String::new()));
+    let graph = read(&parts);
+    let empty = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+    assert_eq!(hashes(&graph.pages[0]), [Some(ABC), Some(empty), Some(ABC)]);
+    assert_eq!(hashes(&graph.pages[1]), [Some(ABC)]);
+    assert!(graph.pages.iter().all(|page| page.warnings.is_empty()));
+    assert_eq!(graph.warnings, []);
+}
+
+#[test]
+fn a_missing_image_warns_once_on_each_page() {
+    let content = slide(&(picture("rId1") + &picture("rId1") + &picture("rId2")));
+    let mut parts = deck(&[&content, &slide(&picture("rId1"))]);
+    let links = [
+        ("rId1", "image", "../media/none.png"),
+        ("rId2", "image", "../media/a.png"),
+    ];
+    link(&mut parts, 2, &links);
+    link(&mut parts, 1, &links);
+    parts.push(("ppt/media/a.png".into(), "abc".into()));
+    let graph = read(&parts);
+    assert_eq!(hashes(&graph.pages[0]), [None, None, Some(ABC)]);
+    for page in &graph.pages {
+        assert_eq!(codes(&page.warnings), [WarningCode::PartMissing]);
+        assert_eq!(page.warnings[0].part.as_deref(), Some("ppt/media/none.png"));
+    }
+    assert_eq!(graph.warnings, []);
+}
+
+#[test]
+fn an_image_without_a_link_or_outside_the_file() {
+    let content =
+        slide(&(picture("rId8") + &picture("rId8") + &picture("rId1") + &picture("rId9")));
+    let mut parts = deck(&[&content]);
+    link(
+        &mut parts,
+        1,
+        &[("rId1", "image", "http://example.com/a.png")],
+    );
+    edit(
+        &mut parts,
+        "ppt/slides/_rels/part1.xml.rels",
+        "/></",
+        " TargetMode=\"External\"/></",
+    );
+    let page = &read(&parts).pages[0];
+    assert_eq!(hashes(page), [None, None, None, None]);
+    assert_eq!(codes(&page.warnings), [WarningCode::PartMissing]);
+    assert_eq!(
+        page.warnings[0].part.as_deref(),
+        Some("ppt/slides/part1.xml")
+    );
+
+    // Without any relationships there is only the warning about them.
+    let page = &read(&deck(&[&content])).pages[0];
+    assert_eq!(codes(&page.warnings), [WarningCode::PartMissing]);
+    assert_eq!(
+        page.warnings[0].part.as_deref(),
+        Some("ppt/slides/_rels/part1.xml.rels")
+    );
+}
+
+#[test]
+fn a_slide_without_relationships_only_warns_when_it_needs_them() {
+    assert_eq!(
+        read(&deck(&[&slide(&shape("x", "", "a"))])).pages[0].warnings,
+        []
+    );
+    let mut parts = deck(&[&slide(&shape("x", "", "a"))]);
+    parts.push(("ppt/slides/_rels/part1.xml.rels".into(), "broken".into()));
+    assert_eq!(
+        codes(&read(&parts).pages[0].warnings),
+        [WarningCode::XmlMalformed]
+    );
+}
+
+#[test]
+fn large_images_do_not_cost_any_text() {
+    let content = slide(&(picture("rId1") + &shape("Title 1", "", "a")));
+    let mut parts = deck(&[&content, &content, &content]);
+    for n in 1..=3 {
+        link(
+            &mut parts,
+            n,
+            &[("rId1", "image", &format!("../media/{n}.png"))],
+        );
+        parts.push((format!("ppt/media/{n}.png"), "x".repeat(20_000)));
+    }
+    let limits = Limits {
+        total_unzipped_bytes: 30_000,
+        ..Limits::default()
+    };
+    let graph = read_bytes(
+        &pack(&parts),
+        &Options {
+            limits,
+            ..Options::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(titles(&graph), [(1, "a"), (2, "a"), (3, "a")]);
+    let found: Vec<_> = graph
+        .pages
+        .iter()
+        .map(|page| hashes(page)[0].is_some())
+        .collect();
+    assert_eq!(found, [true, false, false]);
+    assert!(graph.pages.iter().all(|page| page.warnings.is_empty()));
+    assert_eq!(codes(&graph.warnings), [WarningCode::TotalSizeExceeded]);
+}
+
+fn with_notes(content: &str) -> Parts {
+    let mut parts = deck(&[&slide("")]);
+    link(
+        &mut parts,
+        1,
+        &[("rId1", "notesSlide", "../notesSlides/n.xml")],
+    );
+    let notes = format!("<p:notes><p:cSld><p:spTree>{content}</p:spTree></p:cSld></p:notes>");
+    parts.push(("ppt/notesSlides/n.xml".into(), notes));
+    parts
+}
+
+#[test]
+fn speaker_notes() {
+    let number = shape("x", "<p:ph type=\"sldNum\" idx=\"5\"/>", "11");
+    let body = |text| shape("x", "<p:ph type=\"body\" idx=\"1\"/>", text);
+    let two = "メモ</a:t></a:r></a:p><a:p><a:r><a:t>b";
+    for (content, notes) in [
+        (number.clone() + &body(two), Some("メモ\nb")),
+        (body("") + &number, None),
+        (body(" "), None),
+        (body("") + &body("second"), Some("second")),
+        (number + &shape("x", "", "free"), None),
+    ] {
+        let graph = read(&with_notes(&content));
+        assert_eq!(graph.pages[0].notes.as_deref(), notes, "{content}");
+        assert_eq!(graph.pages[0].nodes, []);
+        assert_eq!(graph.pages[0].warnings, []);
+    }
+}
+
+#[test]
+fn notes_that_cannot_be_read_keep_the_slide() {
+    let mut parts = with_notes("");
+    parts.retain(|part| part.0 != "ppt/notesSlides/n.xml");
+    let page = &read(&parts).pages[0];
+    assert_eq!(
+        (page.notes.as_deref(), codes(&page.warnings)),
+        (None, vec![WarningCode::PartMissing])
+    );
+    let mut parts = with_notes("");
+    edit(&mut parts, "ppt/notesSlides/n.xml", "p:notes>", "p:sld>");
+    assert_eq!(
+        codes(&read(&parts).pages[0].warnings),
+        [WarningCode::XmlMalformed]
+    );
+    let page = &read(&with_notes(&shape("x", "<p:ph type=\"body\"/>", "a&foo;"))).pages[0];
+    assert_eq!(codes(&page.warnings), [WarningCode::XmlUnknownEntity]);
+    assert_eq!(
+        page.warnings[0].part.as_deref(),
+        Some("ppt/notesSlides/n.xml")
+    );
+}
+
+#[test]
+fn tables_and_pictures_of_the_sample_deck() {
+    let graph = read_path(sample(), &Options::default()).unwrap();
+    let nodes = || graph.pages.iter().flat_map(|page| &page.nodes);
+    let sizes: Vec<_> = nodes()
+        .filter_map(|node| node.rows.as_ref())
+        .map(|rows| (rows.len(), rows[0].len()))
+        .collect();
+    assert_eq!(
+        sizes,
+        [
+            (10, 3),
+            (7, 3),
+            (10, 3),
+            (4, 2),
+            (3, 4),
+            (23, 2),
+            (22, 2),
+            (22, 2),
+            (17, 2)
+        ]
+    );
+    let pictures = graph.pages.iter().flat_map(hashes);
+    assert_eq!(pictures.filter(Option::is_some).count(), 53);
+    // The notes of three slides have no text.
+    assert!(graph.pages.iter().all(|page| page.notes.is_none()));
+}
+
+#[test]
+fn cells_count_towards_the_shapes_of_all_slides() {
+    let table = "<p:graphicFrame><a:graphic><a:graphicData uri=\"x/table\"><a:tbl><a:tr><a:tc/><a:tc/></a:tr></a:tbl></a:graphicData></a:graphic></p:graphicFrame>";
+    let content = slide(table);
+    let limits = Limits {
+        total_shapes: 5,
+        ..Limits::default()
+    };
+    let options = Options {
+        limits,
+        ..Options::default()
+    };
+    let graph = read_bytes(&pack(&deck(&[&content, &content])), &options).unwrap();
+    let cells = |page: usize| {
+        graph.pages[page].nodes[0]
+            .rows
+            .as_ref()
+            .unwrap()
+            .iter()
+            .flatten()
+            .count()
+    };
+    assert_eq!((cells(0), cells(1)), (2, 0));
+    assert_eq!(
+        graph.pages[0].warnings.len() + 1,
+        graph.pages[1].warnings.len()
+    );
+}
+
+#[test]
+fn nothing_more_is_read_after_the_total_size_limit() {
+    let limits = Limits {
+        total_unzipped_bytes: 20_000,
+        ..Limits::default()
+    };
+    let options = Options {
+        limits,
+        ..Options::default()
+    };
+    let large = " ".repeat(30_000);
+
+    // The layout is too large, so the notes are not tried.
+    let mut parts = with_layout(&slide(&placeholder("type=\"title\"", None)), &large, "");
+    let links = parts
+        .iter_mut()
+        .find(|part| part.0.starts_with("ppt/slides/_rels/"))
+        .unwrap();
+    links.1 = links.1.replace(
+        "</Relationships>",
+        "<Relationship Id=\"n\" Type=\"/notesSlide\" Target=\"n.xml\"/></Relationships>",
+    );
+    parts.push(("ppt/slides/n.xml".into(), "<p:notes/>".into()));
+    let graph = read_bytes(&pack(&parts), &options).unwrap();
+    assert_eq!(codes(&graph.warnings), [WarningCode::TotalSizeExceeded]);
+    assert!(!codes(&graph.pages[0].warnings).contains(&WarningCode::TotalSizeExceeded));
+
+    // The second slide is too large, so the image of the first is not tried.
+    let mut parts = deck(&[&slide(&picture("rId1")), &slide(&large)]);
+    link(&mut parts, 2, &[("rId1", "image", "a.png")]);
+    parts.push(("ppt/slides/a.png".into(), "abc".into()));
+    let graph = read_bytes(&pack(&parts), &options).unwrap();
+    assert_eq!(codes(&graph.warnings), [WarningCode::TotalSizeExceeded]);
+    assert_eq!(hashes(&graph.pages[0]), [None]);
+}

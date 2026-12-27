@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::io::{self, Read, Seek, SeekFrom};
 
+use sha2::{Digest, Sha256};
 use zip::ZipReadOptions;
 use zip::read::{Config, OwnedZipFileEntry};
 use zip::result::ZipError;
@@ -61,6 +62,36 @@ impl<R: Read + Seek> Package<R> {
     /// `name` has no leading slash. Every call counts towards the limit for all parts together, so
     /// keep the result of a part that is needed again.
     pub fn read_xml(&mut self, name: &str) -> Result<String, Warning> {
+        let mut content = Vec::new();
+        self.unzip(name, self.xml_part_bytes, |bytes| {
+            content.extend_from_slice(bytes)
+        })?;
+        let mut text = String::from_utf8(content).map_err(|_| Warning {
+            code: WarningCode::XmlMalformed,
+            message: "the part is not UTF-8".to_owned(),
+            part: Some(name.to_owned()),
+        })?;
+        if text.starts_with('\u{feff}') {
+            text.remove(0);
+        }
+        Ok(text)
+    }
+
+    /// SHA-256 of a part of any type, in lowercase hex. The part is never in memory as a whole, so
+    /// only the limit for all parts together applies.
+    pub fn hash(&mut self, name: &str) -> Result<String, Warning> {
+        let mut hash = Sha256::new();
+        self.unzip(name, u64::MAX, |bytes| hash.update(bytes))?;
+        let hash = hash.finalize();
+        Ok(hash.iter().map(|byte| format!("{byte:02x}")).collect())
+    }
+
+    fn unzip(
+        &mut self,
+        name: &str,
+        part_bytes: u64,
+        mut use_bytes: impl FnMut(&[u8]),
+    ) -> Result<(), Warning> {
         let warning = |code, message| Warning {
             code,
             message,
@@ -79,8 +110,8 @@ impl<R: Read + Seek> Package<R> {
             return Err(total_exceeded());
         }
 
-        let limit = self.xml_part_bytes.min(self.unzipped_bytes_left);
-        let mut content = Vec::new();
+        let limit = part_bytes.min(self.unzipped_bytes_left);
+        let mut unzipped_bytes = 0;
         let mut reader = CountingReader {
             inner: &mut self.reader,
             bytes_since_seek: 0,
@@ -90,36 +121,37 @@ impl<R: Read + Seek> Package<R> {
             .with_reader(&mut reader, ZipReadOptions::new())
             .and_then(|file| {
                 let mut file = file.take(limit.saturating_add(1));
-                Ok(file.read_to_end(&mut content)?)
+                let mut buffer = [0; 8 * 1024];
+                loop {
+                    let count = match file.read(&mut buffer) {
+                        Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                        count => count?,
+                    };
+                    match buffer.get(..count) {
+                        Some(bytes) if count > 0 => use_bytes(bytes),
+                        _ => return Ok(()),
+                    }
+                    unzipped_bytes += count as u64;
+                }
             });
 
         // The sizes in the header can lie, so count what came out. Compressed data can also take
         // long to read and yield nothing, so it counts when more of it was read.
-        let unzipped_bytes = content.len() as u64;
         self.unzipped_bytes_left = self
             .unzipped_bytes_left
             .saturating_sub(unzipped_bytes.max(reader.bytes_since_seek));
 
-        if unzipped_bytes > self.xml_part_bytes {
-            let message = format!("the part has more than {} bytes", self.xml_part_bytes);
+        if unzipped_bytes > part_bytes {
+            let message = format!("the part has more than {part_bytes} bytes");
             return Err(warning(WarningCode::PartTooLarge, message));
         }
         if unzipped_bytes > limit {
             return Err(total_exceeded());
         }
-        if let Err(error) = result {
+        result.map_err(|error| {
             let message = format!("cannot unzip the part: {error}");
-            return Err(warning(WarningCode::PartUnreadable, message));
-        }
-
-        let mut text = String::from_utf8(content).map_err(|_| {
-            let message = "the part is not UTF-8".to_owned();
-            warning(WarningCode::XmlMalformed, message)
-        })?;
-        if text.starts_with('\u{feff}') {
-            text.remove(0);
-        }
-        Ok(text)
+            warning(WarningCode::PartUnreadable, message)
+        })
     }
 }
 
@@ -377,6 +409,56 @@ mod tests {
         let warning = package.read_xml("big").unwrap_err();
         assert_eq!(warning.code, WarningCode::PartTooLarge);
         assert_eq!(package.read_xml("ok").unwrap(), "<a/>");
+    }
+
+    #[test]
+    fn hashes_a_part_of_any_type() {
+        let large = vec![b'a'; 1_000_000];
+        let data = zip_with(
+            CompressionMethod::Stored,
+            &[
+                ("abc", b"abc"),
+                ("large", &large),
+                ("empty", b""),
+                ("x", b"\xff"),
+            ],
+        );
+        let limits = Limits {
+            xml_part_bytes: 10,
+            total_unzipped_bytes: 1_000_010,
+            ..Limits::default()
+        };
+        let mut package = open(&data, &limits).unwrap();
+        // The examples of the standard, FIPS 180.
+        for (name, expected) in [
+            (
+                "abc",
+                "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+            ),
+            (
+                "large",
+                "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0",
+            ),
+            (
+                "empty",
+                "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            ),
+        ] {
+            assert_eq!(package.hash(name).unwrap(), expected);
+        }
+        assert_eq!(
+            package.hash("none").unwrap_err().code,
+            WarningCode::PartMissing
+        );
+        // 7 bytes are left.
+        assert!(package.hash("abc").is_ok());
+        assert!(package.hash("abc").is_ok());
+        let warning = package.hash("abc").unwrap_err();
+        assert_eq!(warning.code, WarningCode::TotalSizeExceeded);
+        assert_eq!(
+            package.read_xml("abc").unwrap_err().code,
+            WarningCode::TotalSizeExceeded
+        );
     }
 
     #[test]

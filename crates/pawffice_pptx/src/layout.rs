@@ -80,19 +80,24 @@ impl<R: Read + Seek> Parts<R> {
             }
         }
         drawing.warnings.extend(reader.into_warnings());
-        self.shapes_left = self.shapes_left.saturating_sub(drawing.shapes.len());
+        self.shapes_left = self.shapes_left.saturating_sub(drawing.size());
         Ok(Part { hidden, drawing })
     }
 
-    pub(crate) fn layout_of(&mut self, slide: &str) -> Result<Option<&Layout>, Warning> {
-        let Some(part) = self.linked(slide, "slideLayout")? else {
-            return Ok(None);
-        };
-        if !self.layouts.contains_key(&part) {
-            let layout = self.read_layout(&part);
-            self.layouts.insert(part.clone(), layout);
+    pub(crate) fn relationships(&mut self, source: &str) -> Result<Relationships, Warning> {
+        Relationships::read(&mut self.package, source, &self.limits)
+    }
+
+    pub(crate) fn hash(&mut self, part: &str) -> Result<String, Warning> {
+        self.package.hash(part)
+    }
+
+    pub(crate) fn layout(&mut self, part: &str) -> Option<&Layout> {
+        if !self.layouts.contains_key(part) {
+            let layout = self.read_layout(part);
+            self.layouts.insert(part.to_owned(), layout);
         }
-        Ok(self.layouts.get(&part))
+        self.layouts.get(part)
     }
 
     fn read_layout(&mut self, part: &str) -> Layout {
@@ -105,24 +110,27 @@ impl<R: Read + Seek> Parts<R> {
         if exceeds_total_size(&self.warnings) {
             return layout;
         }
-        match self.linked(part, "slideMaster") {
-            Ok(Some(master)) => layout.master = self.master(master),
-            Ok(None) => {}
+        match self.relationships(part) {
+            Ok(links) => {
+                if let Some(master) = links.part_of_kind("slideMaster") {
+                    layout.master = self.master(master);
+                }
+            }
             Err(warning) => self.warnings.push(warning),
         }
         layout
     }
 
-    fn master(&mut self, part: String) -> Rc<Master> {
-        if let Some(master) = self.masters.get(&part) {
+    fn master(&mut self, part: &str) -> Rc<Master> {
+        if let Some(master) = self.masters.get(part) {
             return Rc::clone(master);
         }
         let mut master = Master::new();
-        for (placeholder, shape) in self.placeholders(&part, "sldMaster") {
+        for (placeholder, shape) in self.placeholders(part, "sldMaster") {
             master.entry(role(&placeholder)).or_insert(shape);
         }
         let master = Rc::new(master);
-        self.masters.insert(part, Rc::clone(&master));
+        self.masters.insert(part.to_owned(), Rc::clone(&master));
         master
     }
 
@@ -140,12 +148,6 @@ impl<R: Read + Seek> Parts<R> {
                 Vec::new()
             }
         }
-    }
-
-    /// The part that `source` has a relationship of this kind to.
-    fn linked(&mut self, source: &str, kind: &str) -> Result<Option<String>, Warning> {
-        let relationships = Relationships::read(&mut self.package, source, &self.limits)?;
-        Ok(relationships.of_kind(kind).and_then(|it| it.part.clone()))
     }
 }
 

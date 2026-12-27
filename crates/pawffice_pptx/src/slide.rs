@@ -1,47 +1,139 @@
 use std::collections::BTreeMap;
 use std::io::{Read, Seek};
 
-use pawffice_core::{Page, PageKind, Shape, Warning};
+use pawffice_core::{
+    Drawing, Page, PageKind, Relationships, Shape, ShapeKind, Warning, WarningCode,
+};
 
-use crate::layout::{Part, Parts};
+use crate::layout::{Part, Parts, exceeds_total_size};
+
+pub(crate) struct Slide {
+    pub(crate) page: Page,
+    pub(crate) images: Images,
+}
+
+#[derive(Default)]
+pub(crate) struct Images {
+    pub(crate) parts: Vec<String>,
+    /// For each picture on the page, the position of its image in `parts`.
+    pub(crate) of_pictures: Vec<Option<usize>>,
+}
 
 pub(crate) fn read<R: Read + Seek>(
     parts: &mut Parts<R>,
     index: usize,
     part: &str,
-) -> Result<Page, Warning> {
+) -> Result<Slide, Warning> {
     let Part {
         hidden,
         mut drawing,
     } = parts.read(part, "sld")?;
-    let inherits = |shape: &Shape| {
+    let needs_layout = drawing.shapes.iter().any(|shape| {
         let is_complete =
             shape.transform.is_some() && shape.fill.is_some() && shape.border.is_some();
         shape.placeholder.is_some() && !is_complete
-    };
-    if drawing.shapes.iter().any(inherits) {
-        match parts.layout_of(part) {
-            Ok(Some(layout)) => {
+    });
+    let mut images = Images::default();
+    let mut notes = None;
+    match parts.relationships(part) {
+        Ok(links) => {
+            if needs_layout
+                && let Some(layout) = links.part_of_kind("slideLayout")
+                && let Some(layout) = parts.layout(layout)
+            {
                 for shape in &mut drawing.shapes {
                     layout.complete(shape);
                 }
             }
-            Ok(None) => {}
-            Err(warning) => drawing.warnings.push(warning),
+            images = find_images(&mut drawing, &links, part);
+            if let Some(part) = links.part_of_kind("notesSlide")
+                && !exceeds_total_size(&parts.warnings)
+            {
+                notes = read_notes(parts, part, &mut drawing.warnings);
+            }
+        }
+        // A slide that links to nothing needs no such part.
+        Err(warning) => {
+            let has_images = drawing.shapes.iter().any(|shape| shape.image.is_some());
+            if needs_layout || has_images || warning.code != WarningCode::PartMissing {
+                drawing.warnings.push(warning);
+            }
         }
     }
     let ids = ids(index, &drawing.shapes);
     let (nodes, edges) = drawing.connect(part, &ids, &mut parts.comparisons_left);
-    Ok(Page {
+    let page = Page {
         kind: PageKind::Slide,
         index,
         hidden,
         title: title(&drawing.shapes),
-        notes: None,
+        notes,
         nodes,
         edges,
         warnings: drawing.warnings,
-    })
+    };
+    Ok(Slide { page, images })
+}
+
+fn find_images(drawing: &mut Drawing, links: &Relationships, part: &str) -> Images {
+    let mut images = Images::default();
+    // Many pictures can share an image, and a hostile file can give it a very long name.
+    let mut known: BTreeMap<&str, Option<usize>> = BTreeMap::new();
+    let mut missing = 0;
+    let pictures = drawing
+        .shapes
+        .iter()
+        .filter(|shape| shape.kind == ShapeKind::Picture);
+    for picture in pictures {
+        let image = picture.image.as_ref().and_then(|id| {
+            *known.entry(id).or_insert_with(|| {
+                let Some(link) = links.get(id) else {
+                    missing += 1;
+                    return None;
+                };
+                // Images outside the file are never opened.
+                images.parts.push(link.part.clone()?);
+                images.parts.len().checked_sub(1)
+            })
+        });
+        images.of_pictures.push(image);
+    }
+    if missing > 0 {
+        drawing.warnings.push(Warning {
+            code: WarningCode::PartMissing,
+            message: format!("{missing} images of pictures are not linked to a file"),
+            part: Some(part.to_owned()),
+        });
+    }
+    images
+}
+
+/// The page of the notes also has other shapes, such as a small picture of the slide.
+fn read_notes<R: Read + Seek>(
+    parts: &mut Parts<R>,
+    part: &str,
+    warnings: &mut Vec<Warning>,
+) -> Option<String> {
+    let mut drawing = match parts.read(part, "notes") {
+        Ok(notes) => notes.drawing,
+        Err(warning) => {
+            warnings.push(warning);
+            return None;
+        }
+    };
+    warnings.append(&mut drawing.warnings);
+    let is_body = |shape: &Shape| {
+        shape
+            .placeholder
+            .as_ref()
+            .is_some_and(|it| it.kind == "body")
+    };
+    let mut texts = drawing
+        .shapes
+        .into_iter()
+        .filter(is_body)
+        .map(|shape| shape.text);
+    texts.find(|text| !text.trim().is_empty())
 }
 
 /// A file can use an ID twice. All but the first then get a number at the end, such as `s3/14-2`.

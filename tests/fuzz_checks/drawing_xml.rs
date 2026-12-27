@@ -1,6 +1,6 @@
 //! Shared by the fuzz target and the test that replays its past crashes.
 
-use pawffice_core::{Drawing, Limits, ShapeKind, XmlReader};
+use pawffice_core::{Drawing, Limits, ShapeKind, TextRange, XmlReader};
 
 pub fn check(data: &[u8]) {
     let Ok(xml) = str::from_utf8(data) else {
@@ -20,7 +20,7 @@ pub fn check(data: &[u8]) {
         return;
     };
 
-    assert!(drawing.shapes.len() <= limits.shapes);
+    assert!(drawing.size() <= limits.shapes);
     for (index, shape) in drawing.shapes.iter().enumerate() {
         if let Some(parent) = shape.parent {
             assert!(parent < index);
@@ -31,12 +31,15 @@ pub fn check(data: &[u8]) {
             assert!(width >= 0 && height >= 0);
             assert!((0.0..360.0).contains(&position.rotation));
         }
-        let text: Vec<char> = shape.text.chars().collect();
-        let mut previous_end = 0;
-        for &[start, end] in &shape.struck {
-            assert!(previous_end <= start && start < end);
-            assert!(!text[start..end].contains(&'\n'));
-            previous_end = end;
+        check_struck(&shape.text, &shape.struck);
+        assert_eq!(shape.rows.is_some(), shape.kind == ShapeKind::Table);
+        let rows = shape.rows.as_deref().unwrap_or_default();
+        for (index, row) in rows.iter().enumerate() {
+            for cell in row {
+                check_struck(&cell.text, &cell.struck);
+                assert!((1..=rows.len() - index).contains(&(cell.row_span as usize)));
+                assert!(cell.col_span >= 1);
+            }
         }
     }
 
@@ -55,4 +58,14 @@ pub fn check(data: &[u8]) {
             .filter_map(|node| node.label.as_ref())
             .all(|label| known(&label.node))
     );
+}
+
+fn check_struck(text: &str, struck: &[TextRange]) {
+    let text: Vec<char> = text.chars().collect();
+    let mut previous_end = 0;
+    for &[start, end] in struck {
+        assert!(previous_end <= start && start < end);
+        assert!(!text[start..end].contains(&'\n'));
+        previous_end = end;
+    }
 }

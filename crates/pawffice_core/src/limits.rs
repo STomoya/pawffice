@@ -17,6 +17,8 @@ pub struct Limits {
     pub shapes: usize,
     /// Number of shapes kept from all drawings together.
     pub total_shapes: usize,
+    /// Pairs of shapes compared to match arrows and names by position, in all drawings together.
+    pub comparisons: usize,
 }
 
 impl Default for Limits {
@@ -31,6 +33,7 @@ impl Default for Limits {
             group_depth: 64,
             shapes: 100_000,
             total_shapes: 500_000,
+            comparisons: 20_000_000,
         }
     }
 }

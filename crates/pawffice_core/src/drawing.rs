@@ -27,6 +27,10 @@ pub struct Shape {
     pub text: String,
     /// A range never contains a line break.
     pub struck: Vec<TextRange>,
+    /// `None` when the shape does not say. A placeholder can then take it from its layout.
+    pub fill: Option<Fill>,
+    /// Also `None` when the shape does not say.
+    pub border: Option<bool>,
     /// Lines that are not a connector can have arrowheads too.
     pub arrow: Arrow,
     /// ID of the shape that the start of a connector is attached to.
@@ -44,6 +48,14 @@ pub enum ShapeKind {
     Table,
     Chart,
     SmartArt,
+    Group,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Fill {
+    None,
+    Own,
+    /// The same as the group around the shape.
     Group,
 }
 
@@ -171,12 +183,16 @@ impl Shape {
             };
             match element.local_name().as_ref() {
                 "nvSpPr" | "nvCxnSpPr" | "nvPicPr" | "nvGraphicFramePr" | "cNvCxnSpPr" | "nvPr"
-                | "spPr" | "ln" | "graphic" => {
+                | "spPr" | "style" | "graphic" => {
                     depth += 1;
                     continue;
                 }
                 "xfrm" => {
                     self.transform = read_transform(reader, &element)?;
+                    continue;
+                }
+                "ln" => {
+                    self.read_line(reader)?;
                     continue;
                 }
                 "txBody" if self.text.is_empty() => {
@@ -196,6 +212,49 @@ impl Shape {
                 "stCxn" => self.start = attribute(&element, "id"),
                 "endCxn" => self.end = attribute(&element, "id"),
                 "prstGeom" => self.geometry = attribute(&element, "prst"),
+                "noFill" => self.fill = Some(Fill::None),
+                "solidFill" | "gradFill" | "blipFill" | "pattFill" => self.fill = Some(Fill::Own),
+                "grpFill" => self.fill = Some(Fill::Group),
+                // The style comes after the properties of the shape, which win.
+                "lnRef" => {
+                    self.border.get_or_insert(has_style(&element));
+                }
+                "fillRef" => {
+                    self.fill.get_or_insert(match has_style(&element) {
+                        true => Fill::Own,
+                        false => Fill::None,
+                    });
+                }
+                "graphicData" => {
+                    let uri = attribute(&element, "uri").unwrap_or_default();
+                    self.kind = match uri.rsplit('/').next() {
+                        Some("table") => ShapeKind::Table,
+                        Some("chart" | "chartex") => ShapeKind::Chart,
+                        Some("diagram") => ShapeKind::SmartArt,
+                        _ => {
+                            // Such as an embedded object, which shows a preview.
+                            self.fill = Some(Fill::Own);
+                            ShapeKind::Shape
+                        }
+                    };
+                }
+                _ => {}
+            }
+            reader.skip_element()?;
+        }
+        Ok(())
+    }
+
+    fn read_line(&mut self, reader: &mut XmlReader) -> Result<(), Warning> {
+        while let Some(event) = reader.next_event()? {
+            let element = match event {
+                XmlEvent::Start(element) => element,
+                XmlEvent::End => break,
+                XmlEvent::Text(_) => continue,
+            };
+            match element.local_name().as_ref() {
+                "noFill" => self.border = Some(false),
+                "solidFill" | "gradFill" | "pattFill" => self.border = Some(true),
                 // The head is at the start of the line and the tail at its end.
                 "headEnd" if has_arrowhead(&element) => {
                     self.arrow = match self.arrow {
@@ -207,15 +266,6 @@ impl Shape {
                     self.arrow = match self.arrow {
                         Arrow::None | Arrow::Forward => Arrow::Forward,
                         Arrow::Backward | Arrow::Both => Arrow::Both,
-                    };
-                }
-                "graphicData" => {
-                    let uri = attribute(&element, "uri").unwrap_or_default();
-                    self.kind = match uri.rsplit('/').next() {
-                        Some("table") => ShapeKind::Table,
-                        Some("chart" | "chartex") => ShapeKind::Chart,
-                        Some("diagram") => ShapeKind::SmartArt,
-                        _ => ShapeKind::Shape,
                     };
                 }
                 _ => {}
@@ -339,6 +389,11 @@ fn number(element: &BytesStart, name: &str) -> Option<i64> {
 
 fn is_true(element: &BytesStart, name: &str) -> bool {
     matches!(attribute(element, name).as_deref(), Some("1" | "true"))
+}
+
+/// 0 and 1000 stand for no line or no fill.
+fn has_style(element: &BytesStart) -> bool {
+    attribute(element, "idx").is_some_and(|index| !matches!(&*index, "0" | "1000"))
 }
 
 fn has_arrowhead(element: &BytesStart) -> bool {
@@ -497,6 +552,73 @@ mod tests {
             let shape = one(&sp("1", &format!("<p:spPr><a:ln>{ends}</a:ln></p:spPr>")));
             assert_eq!(shape.arrow, arrow, "{ends}");
         }
+    }
+
+    #[test]
+    fn fill_and_border() {
+        let style = |line, fill| {
+            format!("<p:style><a:lnRef idx='{line}'/><a:fillRef idx='{fill}'/></p:style>")
+        };
+        for (properties, style, fill, border) in [
+            ("", String::new(), None, None),
+            ("<a:ln/>", String::new(), None, None),
+            ("<a:solidFill/>", String::new(), Some(Fill::Own), None),
+            (
+                "<a:gradFill/><a:ln><a:gradFill/></a:ln>",
+                String::new(),
+                Some(Fill::Own),
+                Some(true),
+            ),
+            ("<a:blipFill/>", String::new(), Some(Fill::Own), None),
+            (
+                "<a:pattFill/><a:ln><a:pattFill/></a:ln>",
+                String::new(),
+                Some(Fill::Own),
+                Some(true),
+            ),
+            ("<a:grpFill/>", String::new(), Some(Fill::Group), None),
+            (
+                "<a:noFill/><a:ln><a:solidFill/></a:ln>",
+                String::new(),
+                Some(Fill::None),
+                Some(true),
+            ),
+            ("<a:ln><a:noFill/></a:ln>", String::new(), None, Some(false)),
+            (
+                "<a:extLst><a:ext><x:hiddenFill><a:solidFill/></x:hiddenFill></a:ext></a:extLst>",
+                String::new(),
+                None,
+                None,
+            ),
+            ("", style(2, 1), Some(Fill::Own), Some(true)),
+            ("", style(0, 0), Some(Fill::None), Some(false)),
+            ("", style(0, 1000), Some(Fill::None), Some(false)),
+            (
+                "<a:noFill/><a:ln><a:noFill/></a:ln>",
+                style(1, 1),
+                Some(Fill::None),
+                Some(false),
+            ),
+            (
+                "<a:solidFill/><a:ln><a:solidFill/></a:ln>",
+                style(0, 0),
+                Some(Fill::Own),
+                Some(true),
+            ),
+        ] {
+            let shape = one(&sp("1", &format!("<p:spPr>{properties}</p:spPr>{style}")));
+            assert_eq!(
+                (shape.fill, shape.border),
+                (fill, border),
+                "{properties} {style}"
+            );
+        }
+        let group = one("<p:grpSp><p:grpSpPr><a:solidFill/></p:grpSpPr></p:grpSp>");
+        assert_eq!(group.fill, Some(Fill::Own));
+        let object = one(
+            "<p:graphicFrame><a:graphic><a:graphicData uri='x/ole'/></a:graphic></p:graphicFrame>",
+        );
+        assert_eq!(object.fill, Some(Fill::Own));
     }
 
     #[test]

@@ -3,8 +3,8 @@ use std::io::{Read, Seek};
 use std::rc::Rc;
 
 use pawffice_core::{
-    Drawing, Limits, Package, Placeholder, Relationships, Transform, Warning, WarningCode,
-    XmlEvent, XmlReader, attribute,
+    Drawing, Limits, Package, Placeholder, Relationships, Shape, Warning, WarningCode, XmlEvent,
+    XmlReader, attribute,
 };
 
 /// Reads the parts that hold a drawing, and remembers the layouts and masters.
@@ -12,6 +12,7 @@ pub(crate) struct Parts<R> {
     package: Package<R>,
     limits: Limits,
     shapes_left: usize,
+    pub(crate) comparisons_left: usize,
     layouts: BTreeMap<String, Layout>,
     masters: BTreeMap<String, Rc<Master>>,
     /// Problems with a layout or master, which several slides can share.
@@ -24,14 +25,14 @@ pub(crate) struct Part {
     pub(crate) drawing: Drawing,
 }
 
-/// Where the placeholders of a master are, by role.
-type Master = BTreeMap<&'static str, Transform>;
+/// The placeholders of a master, by role.
+type Master = BTreeMap<&'static str, Shape>;
 
-/// Where the placeholders of a layout and its master are, by role.
+/// The placeholders of a layout and its master, by role.
 #[derive(Default)]
 pub(crate) struct Layout {
     /// Several bodies in one layout differ by their index.
-    own: BTreeMap<(&'static str, String), Transform>,
+    own: BTreeMap<(&'static str, String), Shape>,
     master: Rc<Master>,
 }
 
@@ -41,6 +42,7 @@ impl<R: Read + Seek> Parts<R> {
             package,
             limits: limits.clone(),
             shapes_left: limits.total_shapes,
+            comparisons_left: limits.comparisons,
             layouts: BTreeMap::new(),
             masters: BTreeMap::new(),
             warnings: Vec::new(),
@@ -95,10 +97,10 @@ impl<R: Read + Seek> Parts<R> {
 
     fn read_layout(&mut self, part: &str) -> Layout {
         let mut layout = Layout::default();
-        for (placeholder, transform) in self.placeholders(part, "sldLayout") {
+        for (placeholder, shape) in self.placeholders(part, "sldLayout") {
             let role = role(&placeholder);
             let index = index(role, &placeholder);
-            layout.own.entry((role, index)).or_insert(transform);
+            layout.own.entry((role, index)).or_insert(shape);
         }
         if exceeds_total_size(&self.warnings) {
             return layout;
@@ -116,21 +118,21 @@ impl<R: Read + Seek> Parts<R> {
             return Rc::clone(master);
         }
         let mut master = Master::new();
-        for (placeholder, transform) in self.placeholders(&part, "sldMaster") {
-            master.entry(role(&placeholder)).or_insert(transform);
+        for (placeholder, shape) in self.placeholders(&part, "sldMaster") {
+            master.entry(role(&placeholder)).or_insert(shape);
         }
         let master = Rc::new(master);
         self.masters.insert(part, Rc::clone(&master));
         master
     }
 
-    fn placeholders(&mut self, part: &str, root: &str) -> Vec<(Placeholder, Transform)> {
+    fn placeholders(&mut self, part: &str, root: &str) -> Vec<(Placeholder, Shape)> {
         match self.read(part, root) {
             Ok(Part { drawing, .. }) => {
                 self.warnings.extend(drawing.warnings);
                 let shapes = drawing.shapes.into_iter();
                 shapes
-                    .filter_map(|shape| Some((shape.placeholder?, shape.transform?)))
+                    .filter_map(|mut shape| Some((shape.placeholder.take()?, shape)))
                     .collect()
             }
             Err(warning) => {
@@ -148,10 +150,18 @@ impl<R: Read + Seek> Parts<R> {
 }
 
 impl Layout {
-    pub(crate) fn transform(&self, placeholder: &Placeholder) -> Option<Transform> {
+    /// Fills in what the shape does not say itself, when it is a placeholder.
+    pub(crate) fn complete(&self, shape: &mut Shape) {
+        let Some(placeholder) = &shape.placeholder else {
+            return;
+        };
         let role = role(placeholder);
         let own = self.own.get(&(role, index(role, placeholder)));
-        own.or_else(|| self.master.get(role)).copied()
+        for source in own.into_iter().chain(self.master.get(role)) {
+            shape.transform = shape.transform.or(source.transform);
+            shape.fill = shape.fill.or(source.fill);
+            shape.border = shape.border.or(source.border);
+        }
     }
 }
 

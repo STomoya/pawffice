@@ -16,7 +16,7 @@ pub fn check(data: &[u8]) {
     let Ok(Some(_)) = reader.next_event() else {
         return;
     };
-    let Ok(drawing) = Drawing::read(&mut reader, &limits) else {
+    let Ok(mut drawing) = Drawing::read(&mut reader, &limits) else {
         return;
     };
 
@@ -39,4 +39,20 @@ pub fn check(data: &[u8]) {
             previous_end = end;
         }
     }
+
+    let ids: Vec<_> = (0..drawing.shapes.len())
+        .map(|index| index.to_string())
+        .collect();
+    let (nodes, edges) = drawing.connect("p.xml", &ids, &mut 500);
+    assert_eq!(nodes.len() + edges.len(), ids.len());
+    let known = |id: &String| nodes.iter().any(|node| node.id == *id);
+    for end in edges.iter().flat_map(|edge| [&edge.from, &edge.to]) {
+        assert!(end.node.iter().chain(&end.candidates).all(known));
+    }
+    assert!(
+        nodes
+            .iter()
+            .filter_map(|node| node.label.as_ref())
+            .all(|label| known(&label.node))
+    );
 }

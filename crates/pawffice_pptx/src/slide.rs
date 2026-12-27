@@ -1,9 +1,7 @@
 use std::collections::BTreeMap;
 use std::io::{Read, Seek};
 
-use pawffice_core::{
-    Drawing, Node, NodeKind, Page, PageKind, Position, Shape, ShapeKind, Warning, WarningCode,
-};
+use pawffice_core::{Page, PageKind, Shape, Warning};
 
 use crate::layout::{Part, Parts};
 
@@ -16,21 +14,24 @@ pub(crate) fn read<R: Read + Seek>(
         hidden,
         mut drawing,
     } = parts.read(part, "sld")?;
-    let inherits = |shape: &Shape| shape.transform.is_none() && shape.placeholder.is_some();
+    let inherits = |shape: &Shape| {
+        let is_complete =
+            shape.transform.is_some() && shape.fill.is_some() && shape.border.is_some();
+        shape.placeholder.is_some() && !is_complete
+    };
     if drawing.shapes.iter().any(inherits) {
         match parts.layout_of(part) {
             Ok(Some(layout)) => {
                 for shape in &mut drawing.shapes {
-                    if let (None, Some(placeholder)) = (shape.transform, &shape.placeholder) {
-                        shape.transform = layout.transform(placeholder);
-                    }
+                    layout.complete(shape);
                 }
             }
             Ok(None) => {}
             Err(warning) => drawing.warnings.push(warning),
         }
     }
-    let nodes = nodes(index, part, &mut drawing);
+    let ids = ids(index, &drawing.shapes);
+    let (nodes, edges) = drawing.connect(part, &ids, &mut parts.comparisons_left);
     Ok(Page {
         kind: PageKind::Slide,
         index,
@@ -38,51 +39,9 @@ pub(crate) fn read<R: Read + Seek>(
         title: title(&drawing.shapes),
         notes: None,
         nodes,
-        edges: Vec::new(),
+        edges,
         warnings: drawing.warnings,
     })
-}
-
-fn nodes(slide: usize, part: &str, drawing: &mut Drawing) -> Vec<Node> {
-    let ids = ids(slide, &drawing.shapes);
-    let mut without_position = 0;
-    let mut nodes = Vec::new();
-    for (shape, id) in drawing.shapes.iter().zip(&ids) {
-        let kind = match shape.kind {
-            ShapeKind::Shape => NodeKind::Shape,
-            ShapeKind::Picture => NodeKind::Picture,
-            ShapeKind::Table => NodeKind::Table,
-            ShapeKind::Chart => NodeKind::Chart,
-            ShapeKind::SmartArt => NodeKind::SmartArt,
-            ShapeKind::Group => NodeKind::Group,
-            ShapeKind::Connector => continue,
-        };
-        let position = drawing.position(shape).unwrap_or_else(|| {
-            without_position += 1;
-            Position::default()
-        });
-        nodes.push(Node {
-            id: id.clone(),
-            kind,
-            geometry: shape.geometry.clone(),
-            text: shape.text.clone(),
-            struck: shape.struck.clone(),
-            parent: shape.parent.and_then(|parent| ids.get(parent)).cloned(),
-            bbox: position.bbox,
-            rotation: position.rotation,
-            label: None,
-            rows: None,
-            image_hash: None,
-        });
-    }
-    if without_position > 0 {
-        drawing.warnings.push(Warning {
-            code: WarningCode::PositionMissing,
-            message: format!("{without_position} shapes do not say where they are"),
-            part: Some(part.to_owned()),
-        });
-    }
-    nodes
 }
 
 /// A file can use an ID twice. All but the first then get a number at the end, such as `s3/14-2`.

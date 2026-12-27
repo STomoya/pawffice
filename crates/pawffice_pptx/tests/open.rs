@@ -452,7 +452,7 @@ fn parts_without_the_expected_content() {
 #[test]
 fn groups_nested_too_deep_warn_on_their_page() {
     let nested = |depth| {
-        let title = shape("x", "<p:ph type=\"title\"/>", "deep");
+        let title = shape("Title 1", "", "deep");
         slide(&(0..depth).fold(title, |content, _| {
             let position = POSITION.replace("spPr", "grpSpPr");
             format!("<p:grpSp>{position}{content}</p:grpSp>")
@@ -636,14 +636,45 @@ fn fill_and_border_come_from_the_slide_then_the_layout_then_the_master() {
 }
 
 #[test]
-fn a_layout_is_only_read_when_it_can_matter() {
-    let title = placeholder("type=\"title\"", Some(1));
-    let mut parts = with_layout(&slide(&title), "", "");
-    parts.retain(|part| part.0 != "ppt/l/layout.xml");
-    assert_eq!(read(&parts).warnings, []);
-    let mut parts = with_layout(&slide(&(title + ARROW)), "", "");
-    parts.retain(|part| part.0 != "ppt/l/layout.xml");
-    assert_eq!(codes(&read(&parts).warnings), [WarningCode::PartMissing]);
+fn names_on_a_slide_without_arrows_use_the_fill_of_the_layout() {
+    let title = |text: &str| {
+        placeholder("type=\"title\"", Some(100))
+            .replace("<a:t></a:t>", &format!("<a:t>{text}</a:t>"))
+    };
+    let with = |shape: String, fill: &str| shape.replace("</p:spPr>", &format!("{fill}</p:spPr>"));
+    let plain = |text, fill| with(title(text), fill).replace("<p:ph type=\"title\"/>", "");
+    let layout = with(title(""), "<a:solidFill/>");
+    for (content, label) in [
+        (title("") + &plain("name", "<a:noFill/>"), Some("name")),
+        (plain("", "<a:solidFill/>") + &title("not a name"), None),
+    ] {
+        let graph = read(&with_layout(&slide(&content), &layout, ""));
+        let found = graph.pages[0].nodes[0].label.as_ref();
+        assert_eq!(found.map(|label| &*label.text), label);
+    }
+}
+
+#[test]
+fn a_layout_is_only_read_when_a_placeholder_needs_it() {
+    let position = "<a:xfrm><a:off x=\"1\" y=\"1\"/><a:ext cx=\"1\" cy=\"1\"/></a:xfrm>";
+    let (fill, border) = ("<a:noFill/>", "<a:ln><a:noFill/></a:ln>");
+    for (properties, is_read) in [
+        ([position, fill, border], false),
+        (["", fill, border], true),
+        ([position, "", border], true),
+        ([position, fill, ""], true),
+    ] {
+        let title = placeholder("type=\"title\"", None)
+            .replace("<p:spPr>", &format!("<p:spPr>{}", properties.concat()));
+        let mut parts = with_layout(&slide(&title), "", "");
+        parts.retain(|part| part.0 != "ppt/l/layout.xml");
+        let warnings = codes(&read(&parts).warnings);
+        assert_eq!(
+            warnings.contains(&WarningCode::PartMissing),
+            is_read,
+            "{properties:?}"
+        );
+    }
 }
 
 #[test]

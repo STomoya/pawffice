@@ -203,7 +203,7 @@ impl Drawing {
 
 impl Shape {
     /// Connectors, and shapes that are drawn like one and have no text that would get lost.
-    pub fn is_line(&self) -> bool {
+    fn is_line(&self) -> bool {
         let is_line_shape = || {
             let geometry = self.geometry.as_deref().unwrap_or_default();
             let connectors = ["straightConnector", "bentConnector", "curvedConnector"];

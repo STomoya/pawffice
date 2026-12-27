@@ -14,11 +14,10 @@ pub(crate) fn read<R: Read + Seek>(
         hidden,
         mut drawing,
     } = parts.read(part, "sld")?;
-    // Fill and border only matter for matching arrows.
-    let has_lines = drawing.shapes.iter().any(Shape::is_line);
     let inherits = |shape: &Shape| {
-        let looks = shape.fill.is_some() && shape.border.is_some();
-        shape.placeholder.is_some() && (shape.transform.is_none() || has_lines && !looks)
+        let is_complete =
+            shape.transform.is_some() && shape.fill.is_some() && shape.border.is_some();
+        shape.placeholder.is_some() && !is_complete
     };
     if drawing.shapes.iter().any(inherits) {
         match parts.layout_of(part) {

@@ -1,17 +1,19 @@
 use std::collections::BTreeMap;
 use std::io::{Read, Seek};
+use std::rc::Rc;
 
 use pawffice_core::{
     Drawing, Limits, Package, Placeholder, Relationships, Transform, Warning, WarningCode,
     XmlEvent, XmlReader, attribute,
 };
 
-/// Reads the parts that hold a drawing, and remembers the layouts.
+/// Reads the parts that hold a drawing, and remembers the layouts and masters.
 pub(crate) struct Parts<R> {
     package: Package<R>,
     limits: Limits,
     shapes_left: usize,
     layouts: BTreeMap<String, Layout>,
+    masters: BTreeMap<String, Rc<Master>>,
     /// Problems with a layout or master, which several slides can share.
     pub(crate) warnings: Vec<Warning>,
 }
@@ -22,12 +24,15 @@ pub(crate) struct Part {
     pub(crate) drawing: Drawing,
 }
 
+/// Where the placeholders of a master are, by role.
+type Master = BTreeMap<&'static str, Transform>;
+
 /// Where the placeholders of a layout and its master are, by role.
 #[derive(Default)]
 pub(crate) struct Layout {
     /// Several bodies in one layout differ by their index.
     own: BTreeMap<(&'static str, String), Transform>,
-    master: BTreeMap<&'static str, Transform>,
+    master: Rc<Master>,
 }
 
 impl<R: Read + Seek> Parts<R> {
@@ -37,6 +42,7 @@ impl<R: Read + Seek> Parts<R> {
             limits: limits.clone(),
             shapes_left: limits.total_shapes,
             layouts: BTreeMap::new(),
+            masters: BTreeMap::new(),
             warnings: Vec::new(),
         }
     }
@@ -94,17 +100,28 @@ impl<R: Read + Seek> Parts<R> {
             let index = index(role, &placeholder);
             layout.own.entry((role, index)).or_insert(transform);
         }
+        if exceeds_total_size(&self.warnings) {
+            return layout;
+        }
         match self.linked(part, "slideMaster") {
-            Ok(Some(master)) => {
-                for (placeholder, transform) in self.placeholders(&master, "sldMaster") {
-                    let role = role(&placeholder);
-                    layout.master.entry(role).or_insert(transform);
-                }
-            }
+            Ok(Some(master)) => layout.master = self.master(master),
             Ok(None) => {}
             Err(warning) => self.warnings.push(warning),
         }
         layout
+    }
+
+    fn master(&mut self, part: String) -> Rc<Master> {
+        if let Some(master) = self.masters.get(&part) {
+            return Rc::clone(master);
+        }
+        let mut master = Master::new();
+        for (placeholder, transform) in self.placeholders(&part, "sldMaster") {
+            master.entry(role(&placeholder)).or_insert(transform);
+        }
+        let master = Rc::new(master);
+        self.masters.insert(part, Rc::clone(&master));
+        master
     }
 
     fn placeholders(&mut self, part: &str, root: &str) -> Vec<(Placeholder, Transform)> {
@@ -136,6 +153,12 @@ impl Layout {
         let own = self.own.get(&(role, index(role, placeholder)));
         own.or_else(|| self.master.get(role)).copied()
     }
+}
+
+/// Nothing more can be read after this.
+pub(crate) fn exceeds_total_size<'a>(warnings: impl IntoIterator<Item = &'a Warning>) -> bool {
+    let mut warnings = warnings.into_iter();
+    warnings.any(|warning| warning.code == WarningCode::TotalSizeExceeded)
 }
 
 /// A layout can have one of each role, except for bodies. A master has one body for all of them.

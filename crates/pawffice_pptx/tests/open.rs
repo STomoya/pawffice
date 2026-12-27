@@ -777,3 +777,100 @@ fn nodes_of_the_sample_deck() {
         );
     }
 }
+
+/// Two slides with a title that only the master places, each with a layout of its own.
+fn with_shared_master(master: &str) -> Parts {
+    let content = slide(&placeholder("type=\"title\"", None));
+    let mut parts = with_layout(&content, "", master);
+    let link = |kind, target: &str| relationships(kind, &[("rId1".into(), target.into())]);
+    parts.push(("ppt/slides/other.xml".into(), content));
+    parts.push((
+        "ppt/slides/_rels/other.xml.rels".into(),
+        link("slideLayout", "../l/other.xml"),
+    ));
+    parts.push(("ppt/l/other.xml".into(), "<p:sldLayout/>".into()));
+    parts.push((
+        "ppt/l/_rels/other.xml.rels".into(),
+        link("slideMaster", "../m/master.xml"),
+    ));
+    edit(
+        &mut parts,
+        "ppt/main.xml",
+        "</p:sldIdLst>",
+        "<p:sldId r:id=\"rId2\"/></p:sldIdLst>",
+    );
+    let slides =
+        "<Relationship Id=\"rId2\" Type=\"/slide\" Target=\"slides/other.xml\"/></Relationships>";
+    edit(
+        &mut parts,
+        "ppt/_rels/main.xml.rels",
+        "</Relationships>",
+        slides,
+    );
+    parts
+}
+
+#[test]
+fn layouts_share_a_master_that_is_read_once() {
+    let title = placeholder("type=\"title\"", Some(7));
+    let parts = with_shared_master(&title);
+    // Two titles on slides and one on the master.
+    let limits = Limits {
+        total_shapes: 3,
+        ..Limits::default()
+    };
+    let graph = read_bytes(
+        &pack(&parts),
+        &Options {
+            limits,
+            ..Options::default()
+        },
+    )
+    .unwrap();
+    let places: Vec<_> = graph
+        .pages
+        .iter()
+        .flat_map(|page| &page.nodes)
+        .map(|node| node.bbox[0])
+        .collect();
+    assert_eq!(places, [7, 7]);
+
+    let mut parts = with_shared_master("");
+    parts.retain(|part| part.0 != "ppt/m/master.xml");
+    assert_eq!(codes(&read(&parts).warnings), [WarningCode::PartMissing]);
+}
+
+#[test]
+fn reading_stops_at_the_total_size_limit_in_any_part() {
+    let title = placeholder("type=\"title\"", None);
+    let filler = format!("<!--{}-->", "x".repeat(9000));
+    let limits = Limits {
+        total_unzipped_bytes: 6000,
+        ..Limits::default()
+    };
+    let options = Options {
+        limits,
+        ..Options::default()
+    };
+    for name in [
+        "ppt/slides/_rels/part1.xml.rels",
+        "ppt/l/layout.xml",
+        "ppt/l/_rels/layout.xml.rels",
+        "ppt/m/master.xml",
+    ] {
+        let mut parts = with_layout(&slide(&title), "", "");
+        parts.iter_mut().find(|part| part.0 == name).unwrap().1 += &filler;
+        edit(
+            &mut parts,
+            "ppt/main.xml",
+            "</p:sldIdLst>",
+            "<p:sldId r:id=\"rId1\"/><p:sldId r:id=\"rId1\"/></p:sldIdLst>",
+        );
+        let graph = read_bytes(&pack(&parts), &options).unwrap();
+        assert_eq!(graph.pages.len(), 1, "{name}");
+        let mut found = codes(&graph.warnings);
+        found.extend(codes(&graph.pages[0].warnings));
+        found.retain(|&code| code != WarningCode::PositionMissing);
+        assert_eq!(found, [WarningCode::TotalSizeExceeded], "{name}");
+    }
+}

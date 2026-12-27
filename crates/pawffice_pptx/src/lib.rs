@@ -9,9 +9,9 @@ use std::fs::File;
 use std::io::{BufReader, Cursor, Read, Seek};
 use std::path::Path;
 
-use pawffice_core::{FORMAT_VERSION, Graph, Limits, Package, Source, Unit, WarningCode};
+use pawffice_core::{FORMAT_VERSION, Graph, Limits, Package, Source, Unit};
 
-use crate::layout::Parts;
+use crate::layout::{Parts, exceeds_total_size};
 use crate::presentation::Presentation;
 
 #[derive(Debug, Clone, Default)]
@@ -66,18 +66,22 @@ fn read(reader: impl Read + Seek, file: Option<String>, options: &Options) -> Re
         if !chosen.contains(&index) {
             continue;
         }
+        let known = warnings.len();
         let page = slide.and_then(|part| slide::read(&mut parts, index, &part));
         warnings.append(&mut parts.warnings);
+        let mut stop = false;
         match page {
-            Ok(page) => pages.push(page),
+            Ok(page) => {
+                stop = exceeds_total_size(&page.warnings);
+                pages.push(page);
+            }
             Err(mut warning) => {
-                let code = warning.code;
                 warning.message = format!("slide {index}: {}", warning.message);
                 warnings.push(warning);
-                if code == WarningCode::TotalSizeExceeded {
-                    break;
-                }
             }
+        }
+        if stop || exceeds_total_size(warnings.iter().skip(known)) {
+            break;
         }
     }
 

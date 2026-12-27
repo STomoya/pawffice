@@ -6,3 +6,4 @@ __pycache__/
 *.pyd
 .coverage
 *.snap.new
+*.snap.new.*

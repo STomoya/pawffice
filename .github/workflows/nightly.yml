@@ -29,8 +29,10 @@ jobs:
           persist-credentials: false
       - uses: taiki-e/install-action@fa9a24974447b01f323a039fb99616ba813a2037 # v2.91.10
         with:
-          tool: just@1.60.0,cargo-fuzz@0.13.2
+          tool: just@1.60.0
       - run: rustup toolchain install "$(just --evaluate nightly)" --profile minimal
+      # The ready-made binary is built for musl, and so would be the targets, where the sanitizer does not work.
+      - run: cargo "+$(just --evaluate nightly)" install cargo-fuzz@0.13.2 --locked
       # A cache is never changed, so each run saves a new one and starts from the latest.
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:

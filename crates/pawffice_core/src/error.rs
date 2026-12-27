@@ -41,4 +41,8 @@ pub enum WarningCode {
     XmlTooDeep,
     /// The text keeps the entity as it is written in the file.
     XmlUnknownEntity,
+    /// Such groups are skipped, with everything in them.
+    GroupTooDeep,
+    /// The first shapes are kept.
+    TooManyShapes,
 }

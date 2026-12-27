@@ -11,6 +11,10 @@ pub struct Limits {
     pub xml_part_bytes: u64,
     /// Nesting depth of XML elements.
     pub xml_depth: usize,
+    /// Nesting depth of groups in a drawing.
+    pub group_depth: usize,
+    /// Number of shapes in one drawing. A shape takes far more memory than its XML.
+    pub shapes: usize,
 }
 
 impl Default for Limits {
@@ -22,6 +26,8 @@ impl Default for Limits {
             total_unzipped_bytes: 1024 * MIB,
             xml_part_bytes: 64 * MIB,
             xml_depth: 256,
+            group_depth: 64,
+            shapes: 100_000,
         }
     }
 }

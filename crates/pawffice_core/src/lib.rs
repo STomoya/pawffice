@@ -1,5 +1,6 @@
 //! The parts of pawffice that every Office format shares.
 
+mod drawing;
 mod error;
 mod graph;
 mod limits;
@@ -7,6 +8,7 @@ mod package;
 mod relationships;
 mod xml;
 
+pub use drawing::{Drawing, Placeholder, Shape, ShapeKind, Transform};
 pub use error::{Error, Warning, WarningCode};
 pub use graph::{
     Arrow, Cell, Edge, EdgeKind, EdgeOrigin, End, EndVia, FORMAT_VERSION, Graph, Label, LabelVia,

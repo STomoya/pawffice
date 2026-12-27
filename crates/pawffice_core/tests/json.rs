@@ -131,5 +131,7 @@ fn names_of_all_values() {
         "xml_has_dtd",
         "xml_too_deep",
         "xml_unknown_entity",
+        "group_too_deep",
+        "too_many_shapes",
     ]);
 }

@@ -444,3 +444,27 @@ fn parts_without_the_expected_content() {
         assert_eq!(codes, [WarningCode::XmlMalformed], "{content}");
     }
 }
+
+#[test]
+fn groups_nested_too_deep_warn_on_their_page() {
+    let nested = |depth| {
+        let title = shape("x", "<p:ph type=\"title\"/>", "deep");
+        slide(&(0..depth).fold(title, |content, _| format!("<p:grpSp>{content}</p:grpSp>")))
+    };
+    let graph = read(&deck(&[&nested(64), &nested(65)]));
+    assert_eq!(titles(&graph), [(1, "deep"), (2, "-")]);
+    assert_eq!(graph.pages[0].warnings, []);
+    assert_eq!(graph.pages[1].warnings[0].code, WarningCode::GroupTooDeep);
+    assert_eq!(graph.warnings, []);
+}
+
+#[test]
+fn only_the_drawing_of_a_slide_counts() {
+    let title = shape("x", "<p:ph type=\"title\"/>", "no");
+    let outside = slide("").replace(
+        "</p:sld>",
+        &format!("<p:extLst><p:spTree>{title}</p:spTree></p:extLst></p:sld>"),
+    );
+    let graph = read(&deck(&[&outside]));
+    assert_eq!(titles(&graph), [(1, "-")]);
+}

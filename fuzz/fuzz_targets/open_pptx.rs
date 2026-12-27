@@ -1,5 +1,7 @@
 #![no_main]
 
+use std::collections::BTreeSet;
+
 use libfuzzer_sys::fuzz_target;
 use pawffice_core::{Graph, Limits};
 use pawffice_pptx::{Options, read_bytes};
@@ -14,6 +16,7 @@ fuzz_target!(|data: &[u8]| {
             xml_depth: 32,
             group_depth: 4,
             shapes: 50,
+            total_shapes: 80,
         },
         ..Options::default()
     };
@@ -22,6 +25,14 @@ fuzz_target!(|data: &[u8]| {
     };
 
     assert!(graph.pages.is_sorted_by(|a, b| a.index < b.index));
+    let nodes = || graph.pages.iter().flat_map(|page| &page.nodes);
+    let ids: BTreeSet<_> = nodes().map(|node| &node.id).collect();
+    assert_eq!(ids.len(), nodes().count());
+    assert!(nodes().all(|node| {
+        node.parent
+            .as_ref()
+            .is_none_or(|parent| ids.contains(parent))
+    }));
     let json = graph.to_json().unwrap();
     assert_eq!(serde_json::from_str::<Graph>(&json).unwrap(), graph);
 });

@@ -15,6 +15,8 @@ pub struct Limits {
     pub group_depth: usize,
     /// Number of shapes in one drawing. A shape takes far more memory than its XML.
     pub shapes: usize,
+    /// Number of shapes kept from all drawings together.
+    pub total_shapes: usize,
 }
 
 impl Default for Limits {
@@ -28,6 +30,7 @@ impl Default for Limits {
             xml_depth: 256,
             group_depth: 64,
             shapes: 100_000,
+            total_shapes: 500_000,
         }
     }
 }

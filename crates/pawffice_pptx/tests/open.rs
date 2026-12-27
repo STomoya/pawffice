@@ -4,7 +4,7 @@
 use std::io::{Cursor, ErrorKind, Write};
 use std::path::PathBuf;
 
-use pawffice_core::{Error as FileError, Graph, Limits, PageKind, WarningCode};
+use pawffice_core::{Error as FileError, Graph, Limits, Node, NodeKind, PageKind, WarningCode};
 use pawffice_pptx::{Error, Options, read_bytes, read_path};
 use zip::ZipWriter;
 use zip::write::SimpleFileOptions;
@@ -22,10 +22,12 @@ fn relationships(kind: &str, targets: &[(String, String)]) -> String {
     xml + "</Relationships>"
 }
 
+const POSITION: &str =
+    "<p:spPr><a:xfrm><a:off x=\"1\" y=\"2\"/><a:ext cx=\"3\" cy=\"4\"/></a:xfrm></p:spPr>";
+
 fn shape(name: &str, placeholder: &str, text: &str) -> String {
     format!(
-        "<p:sp><p:nvSpPr><p:cNvPr id=\"2\" name=\"{name}\"/><p:nvPr>{placeholder}</p:nvPr></p:nvSpPr>\
-         <p:txBody><a:p><a:r><a:t>{text}</a:t></a:r></a:p></p:txBody></p:sp>"
+        "<p:sp><p:nvSpPr><p:cNvPr id=\"2\" name=\"{name}\"/><p:nvPr>{placeholder}</p:nvPr></p:nvSpPr>{POSITION}<p:txBody><a:p><a:r><a:t>{text}</a:t></a:r></a:p></p:txBody></p:sp>"
     )
 }
 
@@ -449,7 +451,10 @@ fn parts_without_the_expected_content() {
 fn groups_nested_too_deep_warn_on_their_page() {
     let nested = |depth| {
         let title = shape("x", "<p:ph type=\"title\"/>", "deep");
-        slide(&(0..depth).fold(title, |content, _| format!("<p:grpSp>{content}</p:grpSp>")))
+        slide(&(0..depth).fold(title, |content, _| {
+            let position = POSITION.replace("spPr", "grpSpPr");
+            format!("<p:grpSp>{position}{content}</p:grpSp>")
+        }))
     };
     let graph = read(&deck(&[&nested(64), &nested(65)]));
     assert_eq!(titles(&graph), [(1, "deep"), (2, "-")]);
@@ -467,4 +472,405 @@ fn only_the_drawing_of_a_slide_counts() {
     );
     let graph = read(&deck(&[&outside]));
     assert_eq!(titles(&graph), [(1, "-")]);
+}
+
+/// Adds a layout and a master to the first slide.
+fn with_layout(slide: &str, layout: &str, master: &str) -> Parts {
+    let mut parts = deck(&[slide]);
+    let tree = |root: &str, content: &str| {
+        format!("<p:{root}><p:cSld><p:spTree>{content}</p:spTree></p:cSld></p:{root}>")
+    };
+    let link = |kind, target: &str| relationships(kind, &[("rId1".into(), target.into())]);
+    parts.push((
+        "ppt/slides/_rels/part1.xml.rels".into(),
+        link("slideLayout", "../l/layout.xml"),
+    ));
+    parts.push(("ppt/l/layout.xml".into(), tree("sldLayout", layout)));
+    parts.push((
+        "ppt/l/_rels/layout.xml.rels".into(),
+        link("slideMaster", "/ppt/m/master.xml"),
+    ));
+    parts.push(("ppt/m/master.xml".into(), tree("sldMaster", master)));
+    parts
+}
+
+/// A placeholder at x = y = width = height = `place`, or without a position.
+fn placeholder(attributes: &str, place: Option<i64>) -> String {
+    let position = place.map_or(String::new(), |n| {
+        format!("<a:xfrm><a:off x=\"{n}\" y=\"{n}\"/><a:ext cx=\"{n}\" cy=\"{n}\"/></a:xfrm>")
+    });
+    shape("x", &format!("<p:ph {attributes}/>"), "")
+        .replace(POSITION, &format!("<p:spPr>{position}</p:spPr>"))
+}
+
+fn x_of_nodes(graph: &Graph) -> Vec<i64> {
+    graph.pages[0]
+        .nodes
+        .iter()
+        .map(|node| node.bbox[0])
+        .collect()
+}
+
+fn codes(warnings: &[pawffice_core::Warning]) -> Vec<WarningCode> {
+    warnings.iter().map(|warning| warning.code).collect()
+}
+
+#[test]
+fn nodes_of_a_slide() {
+    let content = "<p:grpSp><p:nvGrpSpPr><p:cNvPr id=\"7\"/></p:nvGrpSpPr><p:grpSpPr><a:xfrm rot=\"5400000\">\
+         <a:off x=\"100\" y=\"100\"/><a:ext cx=\"200\" cy=\"200\"/><a:chOff x=\"0\" y=\"0\"/><a:chExt cx=\"100\" cy=\"100\"/></a:xfrm></p:grpSpPr>\
+         <p:sp><p:nvSpPr><p:cNvPr id=\"9\"/></p:nvSpPr><p:spPr><a:xfrm><a:off x=\"0\" y=\"40\"/><a:ext cx=\"20\" cy=\"20\"/></a:xfrm>\
+         <a:prstGeom prst=\"can\"/></p:spPr><p:txBody><a:p><a:r><a:rPr strike=\"sngStrike\"/><a:t>旧</a:t></a:r></a:p></p:txBody></p:sp></p:grpSp>";
+    let graph = read(&deck(&[&titled("a"), &slide(content)]));
+    let group = Node {
+        id: "s2/7".into(),
+        kind: NodeKind::Group,
+        geometry: None,
+        text: String::new(),
+        struck: vec![],
+        parent: None,
+        bbox: [100, 100, 200, 200],
+        rotation: 90.0,
+        label: None,
+        rows: None,
+        image_hash: None,
+    };
+    let inner = Node {
+        id: "s2/9".into(),
+        kind: NodeKind::Shape,
+        geometry: Some("can".into()),
+        text: "旧".into(),
+        struck: vec![[0, 1]],
+        parent: Some("s2/7".into()),
+        bbox: [180, 100, 40, 40],
+        ..group.clone()
+    };
+    assert_eq!(graph.pages[1].nodes, [group, inner]);
+    assert_eq!(graph.pages[1].warnings, []);
+}
+
+/// The IDs come from the file, which can use one twice or give something that is not a number.
+#[test]
+fn node_ids_are_unique() {
+    let with = |id: &str| titled("a").replace("id=\"2\"", id);
+    let content: String = [
+        "id=\"5\"",
+        "id=\"05\"",
+        "",
+        "id=\"5\"",
+        "id=\"a\"",
+        "id=\"6\"",
+    ]
+    .iter()
+    .map(|id| shape("x", "", "").replace("id=\"2\"", id))
+    .collect();
+    let graph = read(&deck(&[&slide(&content), &with("id=\"5\"")]));
+    let ids: Vec<_> = graph
+        .pages
+        .iter()
+        .flat_map(|page| &page.nodes)
+        .map(|node| &*node.id)
+        .collect();
+    assert_eq!(
+        ids,
+        ["s1/5", "s1/5-2", "s1/0", "s1/5-3", "s1/0-2", "s1/6", "s2/5"]
+    );
+}
+
+#[test]
+fn connectors_are_not_nodes() {
+    let connector = format!("<p:cxnSp>{POSITION}</p:cxnSp>");
+    let graph = read(&deck(&[&slide(&(connector + &shape("x", "", "a")))]));
+    assert_eq!(graph.pages[0].nodes.len(), 1);
+    assert_eq!(graph.pages[0].nodes[0].text, "a");
+}
+
+#[test]
+fn positions_come_from_the_slide_then_the_layout_then_the_master() {
+    let on_slide: String = [
+        placeholder("type=\"title\"", Some(1)),
+        placeholder("type=\"title\"", None),
+        placeholder("type=\"sldNum\" idx=\"99\"", None),
+        placeholder("idx=\"13\"", None),
+        placeholder("type=\"body\" idx=\"14\"", None),
+        placeholder("type=\"dt\"", None),
+        placeholder("type=\"pic\" idx=\"15\"", None),
+        placeholder("type=\"ftr\" idx=\"98\"", None),
+    ]
+    .concat();
+    let layout: String = [
+        placeholder("type=\"ctrTitle\"", Some(20)),
+        placeholder("type=\"sldNum\" idx=\"4\"", Some(21)),
+        placeholder("type=\"body\" idx=\"13\"", Some(22)),
+        placeholder("type=\"ftr\" idx=\"5\"", Some(23)),
+        placeholder("type=\"title\"", Some(24)),
+        placeholder("type=\"body\" idx=\"14\"", None),
+        placeholder("type=\"dt\"", None),
+    ]
+    .concat();
+    let master: String = [
+        placeholder("type=\"title\"", Some(30)),
+        placeholder("type=\"body\" idx=\"1\"", Some(31)),
+        placeholder("type=\"dt\" idx=\"2\"", Some(32)),
+        placeholder("type=\"dt\" idx=\"3\"", Some(33)),
+    ]
+    .concat();
+    let graph = read(&with_layout(&slide(&on_slide), &layout, &master));
+    assert_eq!(x_of_nodes(&graph), [1, 20, 21, 22, 31, 32, 31, 23]);
+    assert_eq!(graph.pages[0].warnings, []);
+    assert_eq!(graph.warnings, []);
+}
+
+#[test]
+fn shapes_without_a_position_are_kept_with_one_warning() {
+    let lost = placeholder("type=\"ftr\"", None);
+    let plain = "<p:sp/>";
+    let content = slide(&format!("{lost}{plain}{}", shape("x", "", "a")));
+    let graph = read(&with_layout(&content, "", ""));
+    assert_eq!(graph.pages[0].nodes[0].bbox, [0; 4]);
+    assert_eq!(x_of_nodes(&graph), [0, 0, 1]);
+    assert_eq!(
+        codes(&graph.pages[0].warnings),
+        [WarningCode::PositionMissing]
+    );
+    assert_eq!(
+        graph.pages[0].warnings[0].part.as_deref(),
+        Some("ppt/slides/part1.xml")
+    );
+}
+
+#[test]
+fn a_missing_or_malformed_layout_or_master_warns_once() {
+    let content = slide(&placeholder("type=\"title\"", None));
+    let title = placeholder("type=\"title\"", Some(5));
+    for (name, broken, code, x) in [
+        ("ppt/l/layout.xml", None, WarningCode::PartMissing, 0),
+        (
+            "ppt/l/layout.xml",
+            Some("<p:sldMaster/>"),
+            WarningCode::XmlMalformed,
+            0,
+        ),
+        ("ppt/m/master.xml", None, WarningCode::PartMissing, 5),
+        (
+            "ppt/m/master.xml",
+            Some("<a>"),
+            WarningCode::XmlMalformed,
+            5,
+        ),
+        (
+            "ppt/l/_rels/layout.xml.rels",
+            None,
+            WarningCode::PartMissing,
+            5,
+        ),
+        (
+            "ppt/m/master.xml",
+            Some("<p:sldMaster>&foo;</p:sldMaster>"),
+            WarningCode::XmlUnknownEntity,
+            5,
+        ),
+    ] {
+        let mut parts = with_layout(&content, &title, "");
+        // A second slide with the same layout.
+        edit(
+            &mut parts,
+            "ppt/main.xml",
+            "</p:sldIdLst>",
+            "<p:sldId r:id=\"rId1\"/></p:sldIdLst>",
+        );
+        parts.retain(|part| part.0 != name);
+        if let Some(xml) = broken {
+            parts.push((name.into(), xml.into()));
+        }
+        let graph = read(&parts);
+        assert_eq!(graph.pages.len(), 2);
+        assert_eq!(codes(&graph.warnings), [code], "{name}");
+        assert_eq!(graph.warnings[0].part.as_deref(), Some(name));
+        assert_eq!(x_of_nodes(&graph), [x], "{name}");
+    }
+
+    let mut parts = with_layout(&content, &title, "");
+    parts.retain(|part| part.0 != "ppt/slides/_rels/part1.xml.rels");
+    let graph = read(&parts);
+    assert_eq!(
+        codes(&graph.pages[0].warnings),
+        [WarningCode::PartMissing, WarningCode::PositionMissing]
+    );
+}
+
+#[test]
+fn limit_on_the_shapes_of_all_slides_together() {
+    let two = slide(&shape("x", "", "a").repeat(2));
+    let limits = Limits {
+        total_shapes: 5,
+        shapes: 3,
+        ..Limits::default()
+    };
+    let options = Options {
+        limits,
+        ..Options::default()
+    };
+    let sizes = |parts: &Parts| -> Vec<_> {
+        let graph = read_bytes(&pack(parts), &options).unwrap();
+        graph
+            .pages
+            .iter()
+            .map(|page| (page.nodes.len(), codes(&page.warnings)))
+            .collect()
+    };
+    let too_many = vec![WarningCode::TooManyShapes];
+    assert_eq!(
+        sizes(&deck(&[&two, &two, &two, &two])),
+        [
+            (2, vec![]),
+            (2, vec![]),
+            (1, too_many.clone()),
+            (0, too_many.clone())
+        ]
+    );
+    let four = slide(&shape("x", "", "a").repeat(4));
+    assert_eq!(sizes(&deck(&[&four, &two])), [(3, too_many), (2, vec![])]);
+
+    // The placeholders of a layout stay in memory too.
+    let layout: String = (0..3)
+        .map(|n| placeholder(&format!("idx=\"{n}\""), Some(1)))
+        .collect();
+    let mut parts = with_layout(&slide(&placeholder("idx=\"1\"", None)), &layout, "");
+    edit(
+        &mut parts,
+        "ppt/main.xml",
+        "</p:sldIdLst>",
+        "<p:sldId r:id=\"rId1\"/><p:sldId r:id=\"rId1\"/></p:sldIdLst>",
+    );
+    let counts: Vec<_> = sizes(&parts).iter().map(|size| size.0).collect();
+    assert_eq!(counts, [1, 1, 0]);
+}
+
+#[test]
+fn nodes_of_the_sample_deck() {
+    let graph = read_path(sample(), &Options::default()).unwrap();
+    let nodes: Vec<_> = graph.pages.iter().flat_map(|page| &page.nodes).collect();
+    let count = |kind| nodes.iter().filter(|node| node.kind == kind).count();
+    assert_eq!(count(NodeKind::Shape), 849);
+    assert_eq!(count(NodeKind::Picture), 53);
+    assert_eq!(count(NodeKind::Group), 44);
+    assert_eq!(count(NodeKind::Table), 9);
+    assert_eq!(count(NodeKind::SmartArt), 5);
+    assert_eq!(nodes.len(), 960);
+
+    let example = include_str!("../../pawffice_core/tests/draft_example.json");
+    let example: Graph = serde_json::from_str(example).unwrap();
+    for expected in &example.pages[0].nodes {
+        let node = graph.pages[10]
+            .nodes
+            .iter()
+            .find(|node| node.id == expected.id)
+            .unwrap();
+        // Arrow matching fills in the label.
+        assert_eq!(
+            node,
+            &Node {
+                label: None,
+                ..expected.clone()
+            }
+        );
+    }
+}
+
+/// Two slides with a title that only the master places, each with a layout of its own.
+fn with_shared_master(master: &str) -> Parts {
+    let content = slide(&placeholder("type=\"title\"", None));
+    let mut parts = with_layout(&content, "", master);
+    let link = |kind, target: &str| relationships(kind, &[("rId1".into(), target.into())]);
+    parts.push(("ppt/slides/other.xml".into(), content));
+    parts.push((
+        "ppt/slides/_rels/other.xml.rels".into(),
+        link("slideLayout", "../l/other.xml"),
+    ));
+    parts.push(("ppt/l/other.xml".into(), "<p:sldLayout/>".into()));
+    parts.push((
+        "ppt/l/_rels/other.xml.rels".into(),
+        link("slideMaster", "../m/master.xml"),
+    ));
+    edit(
+        &mut parts,
+        "ppt/main.xml",
+        "</p:sldIdLst>",
+        "<p:sldId r:id=\"rId2\"/></p:sldIdLst>",
+    );
+    let slides =
+        "<Relationship Id=\"rId2\" Type=\"/slide\" Target=\"slides/other.xml\"/></Relationships>";
+    edit(
+        &mut parts,
+        "ppt/_rels/main.xml.rels",
+        "</Relationships>",
+        slides,
+    );
+    parts
+}
+
+#[test]
+fn layouts_share_a_master_that_is_read_once() {
+    let title = placeholder("type=\"title\"", Some(7));
+    let parts = with_shared_master(&title);
+    // Two titles on slides and one on the master.
+    let limits = Limits {
+        total_shapes: 3,
+        ..Limits::default()
+    };
+    let graph = read_bytes(
+        &pack(&parts),
+        &Options {
+            limits,
+            ..Options::default()
+        },
+    )
+    .unwrap();
+    let places: Vec<_> = graph
+        .pages
+        .iter()
+        .flat_map(|page| &page.nodes)
+        .map(|node| node.bbox[0])
+        .collect();
+    assert_eq!(places, [7, 7]);
+
+    let mut parts = with_shared_master("");
+    parts.retain(|part| part.0 != "ppt/m/master.xml");
+    assert_eq!(codes(&read(&parts).warnings), [WarningCode::PartMissing]);
+}
+
+#[test]
+fn reading_stops_at_the_total_size_limit_in_any_part() {
+    let title = placeholder("type=\"title\"", None);
+    let filler = format!("<!--{}-->", "x".repeat(9000));
+    let limits = Limits {
+        total_unzipped_bytes: 6000,
+        ..Limits::default()
+    };
+    let options = Options {
+        limits,
+        ..Options::default()
+    };
+    for name in [
+        "ppt/slides/_rels/part1.xml.rels",
+        "ppt/l/layout.xml",
+        "ppt/l/_rels/layout.xml.rels",
+        "ppt/m/master.xml",
+    ] {
+        let mut parts = with_layout(&slide(&title), "", "");
+        parts.iter_mut().find(|part| part.0 == name).unwrap().1 += &filler;
+        edit(
+            &mut parts,
+            "ppt/main.xml",
+            "</p:sldIdLst>",
+            "<p:sldId r:id=\"rId1\"/><p:sldId r:id=\"rId1\"/></p:sldIdLst>",
+        );
+        let graph = read_bytes(&pack(&parts), &options).unwrap();
+        assert_eq!(graph.pages.len(), 1, "{name}");
+        let mut found = codes(&graph.warnings);
+        found.extend(codes(&graph.pages[0].warnings));
+        found.retain(|&code| code != WarningCode::PositionMissing);
+        assert_eq!(found, [WarningCode::TotalSizeExceeded], "{name}");
+    }
 }

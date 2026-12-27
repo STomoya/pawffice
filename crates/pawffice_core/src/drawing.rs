@@ -23,7 +23,7 @@ pub struct Shape {
     pub transform: Option<Transform>,
     /// The preset name, unchanged. `None` for anything without a preset.
     pub geometry: Option<String>,
-    /// With `\n` for each new paragraph or line break.
+    /// With `\n` for each new paragraph or line break, but empty when there is nothing else.
     pub text: String,
     /// A range never contains a line break.
     pub struck: Vec<TextRange>,
@@ -118,7 +118,7 @@ impl Drawing {
                 }
             };
             if drawing.shapes.len() >= limits.shapes {
-                let message = format!("the drawing has more than {} shapes", limits.shapes);
+                let message = format!("only the first {} shapes were read", limits.shapes);
                 drawing.warn_once(reader.warning(WarningCode::TooManyShapes, message));
                 reader.skip_element()?;
                 continue;
@@ -287,6 +287,9 @@ impl Shape {
                 }
                 XmlEvent::Text(_) => {}
             }
+        }
+        if self.text.chars().all(|character| character == '\n') {
+            self.text.clear();
         }
         Ok(())
     }
@@ -685,6 +688,12 @@ mod tests {
         let content = "<a:p><a:pPr/><a:r><a:rPr/><a:t>P&amp;</a:t></a:r><a:r><a:t>L</a:t></a:r><a:br/><a:fld><a:t>2</a:t></a:fld></a:p>\n\
                        <a:p><a:endParaRPr/></a:p><a:p><a:r><a:t> x </a:t></a:r></a:p>";
         assert_eq!(text(content), ("P&L\n2\n\n x ".into(), vec![]));
+    }
+
+    #[test]
+    fn a_text_of_only_line_breaks_is_empty() {
+        assert_eq!(text("<a:p/><a:p><a:br/></a:p>"), (String::new(), vec![]));
+        assert_eq!(text("<a:p/><a:p><a:r><a:t> </a:t></a:r></a:p>").0, "\n ");
     }
 
     #[test]

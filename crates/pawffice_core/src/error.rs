@@ -45,4 +45,6 @@ pub enum WarningCode {
     GroupTooDeep,
     /// The first shapes are kept.
     TooManyShapes,
+    /// The `bbox` of such nodes is all 0.
+    PositionMissing,
 }

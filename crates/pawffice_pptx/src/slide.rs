@@ -1,44 +1,105 @@
+use std::collections::BTreeMap;
+use std::io::{Read, Seek};
+
 use pawffice_core::{
-    Drawing, Limits, Page, PageKind, Shape, Warning, WarningCode, XmlEvent, XmlReader, attribute,
+    Drawing, Node, NodeKind, Page, PageKind, Position, Shape, ShapeKind, Warning, WarningCode,
 };
 
-pub(crate) fn read(index: usize, part: &str, xml: &str, limits: &Limits) -> Result<Page, Warning> {
-    let mut reader = XmlReader::new(part, xml, limits);
-    let hidden = match reader.next_event()? {
-        Some(XmlEvent::Start(root)) if root.local_name().as_ref() == "sld" => {
-            matches!(attribute(&root, "show").as_deref(), Some("0" | "false"))
-        }
-        _ => {
-            return Err(Warning {
-                code: WarningCode::XmlMalformed,
-                message: "the part is not a slide".to_owned(),
-                part: Some(part.to_owned()),
-            });
-        }
-    };
-    let mut drawing = Drawing::default();
-    while let Some(event) = reader.next_event()? {
-        let XmlEvent::Start(element) = event else {
-            continue;
-        };
-        match element.local_name().as_ref() {
-            "cSld" => {}
-            "spTree" => drawing = Drawing::read(&mut reader, limits)?,
-            _ => reader.skip_element()?,
+use crate::layout::{Part, Parts};
+
+pub(crate) fn read<R: Read + Seek>(
+    parts: &mut Parts<R>,
+    index: usize,
+    part: &str,
+) -> Result<Page, Warning> {
+    let Part {
+        hidden,
+        mut drawing,
+    } = parts.read(part, "sld")?;
+    let inherits = |shape: &Shape| shape.transform.is_none() && shape.placeholder.is_some();
+    if drawing.shapes.iter().any(inherits) {
+        match parts.layout_of(part) {
+            Ok(Some(layout)) => {
+                for shape in &mut drawing.shapes {
+                    if let (None, Some(placeholder)) = (shape.transform, &shape.placeholder) {
+                        shape.transform = layout.transform(placeholder);
+                    }
+                }
+            }
+            Ok(None) => {}
+            Err(warning) => drawing.warnings.push(warning),
         }
     }
-    let mut warnings = drawing.warnings;
-    warnings.extend(reader.into_warnings());
+    let nodes = nodes(index, part, &mut drawing);
     Ok(Page {
         kind: PageKind::Slide,
         index,
         hidden,
         title: title(&drawing.shapes),
         notes: None,
-        nodes: Vec::new(),
+        nodes,
         edges: Vec::new(),
-        warnings,
+        warnings: drawing.warnings,
     })
+}
+
+fn nodes(slide: usize, part: &str, drawing: &mut Drawing) -> Vec<Node> {
+    let ids = ids(slide, &drawing.shapes);
+    let mut without_position = 0;
+    let mut nodes = Vec::new();
+    for (shape, id) in drawing.shapes.iter().zip(&ids) {
+        let kind = match shape.kind {
+            ShapeKind::Shape => NodeKind::Shape,
+            ShapeKind::Picture => NodeKind::Picture,
+            ShapeKind::Table => NodeKind::Table,
+            ShapeKind::Chart => NodeKind::Chart,
+            ShapeKind::SmartArt => NodeKind::SmartArt,
+            ShapeKind::Group => NodeKind::Group,
+            ShapeKind::Connector => continue,
+        };
+        let position = drawing.position(shape).unwrap_or_else(|| {
+            without_position += 1;
+            Position::default()
+        });
+        nodes.push(Node {
+            id: id.clone(),
+            kind,
+            geometry: shape.geometry.clone(),
+            text: shape.text.clone(),
+            struck: shape.struck.clone(),
+            parent: shape.parent.and_then(|parent| ids.get(parent)).cloned(),
+            bbox: position.bbox,
+            rotation: position.rotation,
+            label: None,
+            rows: None,
+            image_hash: None,
+        });
+    }
+    if without_position > 0 {
+        drawing.warnings.push(Warning {
+            code: WarningCode::PositionMissing,
+            message: format!("{without_position} shapes do not say where they are"),
+            part: Some(part.to_owned()),
+        });
+    }
+    nodes
+}
+
+/// A file can use an ID twice. All but the first then get a number at the end, such as `s3/14-2`.
+fn ids(slide: usize, shapes: &[Shape]) -> Vec<String> {
+    let mut seen: BTreeMap<u32, usize> = BTreeMap::new();
+    let id = |shape: &Shape| {
+        // Only numbers are valid. Copying any other text into each shape of a group could take
+        // unlimited memory.
+        let id = shape.id.parse().unwrap_or(0);
+        let count = seen.entry(id).or_default();
+        *count += 1;
+        match count {
+            1 => format!("s{slide}/{id}"),
+            _ => format!("s{slide}/{id}-{count}"),
+        }
+    };
+    shapes.iter().map(id).collect()
 }
 
 fn title(shapes: &[Shape]) -> Option<String> {

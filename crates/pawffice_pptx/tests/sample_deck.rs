@@ -1,0 +1,137 @@
+//! Compares the output for the sample deck with what a person read from its slides.
+
+// clippy only exempts functions marked #[test], not the helpers they share.
+#![allow(clippy::unwrap_used)]
+
+use std::path::PathBuf;
+
+use pawffice_core::{Arrow, Edge, End, EndVia, Graph};
+use pawffice_pptx::{Options, read_path};
+
+/// Checked by a person against the slides, so never change it to match the output.
+const ANSWER_KEY: [(usize, &[&str]); 3] = [
+    (
+        8,
+        &[
+            "46: 35 attached -> 36 attached",
+            "47: 35 attached -> 49 attached",
+            "48: 35 attached -> 50 attached",
+            "53: 36 attached -> 38 attached",
+            "54: 49 attached -> 40 attached",
+            "55: 50 attached -> 41 attached",
+            "42: 38 attached <-> 40 attached",
+            "45: 40 attached -> 41 attached",
+        ],
+    ),
+    (
+        11,
+        &[
+            "19: 11 snapped <-> 12 snapped",
+            "22: 11 snapped <-> 16 snapped",
+            "25: 12 snapped <-> 17 snapped",
+            "28: 16 snapped <-> 17 snapped",
+            "32: unresolved <-> unresolved",
+            "36: unresolved <-> 16 snapped",
+            "75: 72 attached <-> 71 attached",
+            "81: 68 attached <-> 72 attached",
+            "85: 69 attached <-> 72 attached",
+            "89: 72 attached <-> 70 attached",
+            "18: 15 snapped -> 72 snapped",
+            "133: 131 snapped -> 59 snapped",
+            "135: 131 snapped -> 58 attached",
+            "93: 58 attached <-> 7 snapped",
+            "100: 7 snapped <-> 57 attached",
+            "111: 59 attached <-> 7 snapped",
+            "129: 7 snapped <-> 13 attached",
+            "10: 9 snapped -> 7 snapped",
+        ],
+    ),
+    (
+        45,
+        &[
+            "18: 2 snapped -> 6 snapped",
+            "21: 6 snapped -> 4 snapped",
+            "35: 39 snapped -> 23 snapped",
+            "72: 41 snapped -> 44 snapped",
+        ],
+    ),
+];
+
+/// Lines without arrowheads in the drawing of a map on slide 45. Whether they are edges is open.
+const ROADS: [&str; 14] = [
+    "46", "48", "49", "50", "51", "52", "53", "54", "56", "57", "58", "59", "60", "61",
+];
+
+fn sample(pages: &[usize]) -> Graph {
+    let path =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/411_GIF説明資料.pptx");
+    let options = Options {
+        pages: Some(pages.to_vec()),
+        ..Options::default()
+    };
+    read_path(path, &options).unwrap()
+}
+
+fn shape_id(id: &str) -> &str {
+    id.split_once('/').unwrap().1
+}
+
+/// The edge as a line of the answer key, read from either end.
+fn lines(edge: &Edge) -> [String; 2] {
+    let end = |end: &End| {
+        let via = match end.via {
+            EndVia::Attached => "attached",
+            EndVia::Snapped => "snapped",
+            EndVia::Unresolved => return "unresolved".to_owned(),
+        };
+        format!("{} {via}", shape_id(end.node.as_ref().unwrap()))
+    };
+    let (there, back) = match edge.arrow {
+        Arrow::Forward => ("->", "<-"),
+        Arrow::Backward => ("<-", "->"),
+        Arrow::Both => ("<->", "<->"),
+        Arrow::None => ("--", "--"),
+    };
+    let (id, from, to) = (shape_id(&edge.id), end(&edge.from), end(&edge.to));
+    [
+        format!("{id}: {from} {there} {to}"),
+        format!("{id}: {to} {back} {from}"),
+    ]
+}
+
+#[test]
+fn edges_match_the_answer_key() {
+    for (page, key) in ANSWER_KEY {
+        let edges: Vec<_> = sample(&[page]).pages.remove(0).edges;
+        let is_road = |edge: &&Edge| page == 45 && ROADS.contains(&shape_id(&edge.id));
+        let found: Vec<_> = edges
+            .iter()
+            .filter(|edge| !is_road(edge))
+            .map(lines)
+            .collect();
+        let missing: Vec<_> = key
+            .iter()
+            .filter(|line| !found.iter().flatten().any(|found| found == *line))
+            .collect();
+        assert!(
+            missing.is_empty(),
+            "slide {page}: {missing:#?} not in {found:#?}"
+        );
+        assert_eq!(found.len(), key.len(), "slide {page}: {found:#?}");
+    }
+}
+
+/// Check a changed snapshot against the slide before accepting it.
+#[test]
+fn slides_match_their_snapshots() {
+    for page in &sample(&[8, 11, 45]).pages {
+        insta::assert_json_snapshot!(format!("slide_{}", page.index), page);
+    }
+}
+
+/// The snapshots above are formatted for reading, so they cannot show a change in single bytes.
+#[test]
+fn output_is_the_same_on_every_platform() {
+    let json = sample(&[8, 11, 45]).to_json().unwrap();
+    insta::assert_binary_snapshot!("slides.json", json.into_bytes());
+}

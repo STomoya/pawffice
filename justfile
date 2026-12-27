@@ -36,7 +36,7 @@ advisories:
 
 # Fuzz one target, for example: just fuzz drawing_xml 600
 fuzz target seconds="60":
-    cargo +{{ nightly }} fuzz run {{ target }} -- -max_total_time={{ seconds }}
+    cargo +{{ nightly }} fuzz run {{ target }} -- -max_total_time={{ seconds }} -timeout=10
 
 # Format the Python code
 py-fmt:

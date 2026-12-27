@@ -168,9 +168,10 @@ pub enum EdgeOrigin {
 }
 
 /// Which ends have an arrowhead. `Forward` is a head at `to`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Arrow {
+    #[default]
     None,
     Forward,
     Backward,

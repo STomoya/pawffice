@@ -1,0 +1,723 @@
+use quick_xml::events::BytesStart;
+
+use crate::{Arrow, Limits, TextRange, Warning, WarningCode, XmlEvent, XmlReader, attribute};
+
+/// The shapes of one drawing, as they are written in the file.
+#[derive(Debug, Default)]
+pub struct Drawing {
+    /// In drawing order, from back to front. A group comes before the shapes in it.
+    pub shapes: Vec<Shape>,
+    pub warnings: Vec<Warning>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Shape {
+    /// As written in the file, so it can be empty or used twice.
+    pub id: String,
+    pub name: String,
+    pub kind: ShapeKind,
+    /// Position of the group in `Drawing::shapes`, always before the shape itself.
+    pub parent: Option<usize>,
+    /// Set when the shape inherits what it does not say itself, such as its position.
+    pub placeholder: Option<Placeholder>,
+    pub transform: Option<Transform>,
+    /// The preset name, unchanged. `None` for anything without a preset.
+    pub geometry: Option<String>,
+    /// With `\n` for each new paragraph or line break.
+    pub text: String,
+    /// A range never contains a line break.
+    pub struck: Vec<TextRange>,
+    /// Lines that are not a connector can have arrowheads too.
+    pub arrow: Arrow,
+    /// ID of the shape that the start of a connector is attached to.
+    pub start: Option<String>,
+    pub end: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum ShapeKind {
+    /// Also a frame with content of an unknown type.
+    #[default]
+    Shape,
+    Connector,
+    Picture,
+    Table,
+    Chart,
+    SmartArt,
+    Group,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Placeholder {
+    pub kind: String,
+    pub index: String,
+}
+
+/// Position in the coordinates of the parent, before rotation.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Transform {
+    pub offset: [i64; 2],
+    pub size: [i64; 2],
+    /// Only for groups: offset and size of the coordinates that the shapes in it use.
+    pub child: Option<([i64; 2], [i64; 2])>,
+    /// Clockwise, in 60,000ths of a degree.
+    pub rotation: i64,
+    pub flip_horizontal: bool,
+    pub flip_vertical: bool,
+}
+
+/// An element around the next shape.
+enum Open {
+    /// Position in `Drawing::shapes`.
+    Group(usize),
+    /// Several versions of the same content, with the number of shapes before it.
+    Alternatives(usize),
+    Alternative,
+}
+
+impl Drawing {
+    /// Reads the content of the element that `reader` has just entered, up to its end.
+    pub fn read(reader: &mut XmlReader, limits: &Limits) -> Result<Self, Warning> {
+        let mut drawing = Self::default();
+        let mut open: Vec<Open> = Vec::new();
+        while let Some(event) = reader.next_event()? {
+            let element = match event {
+                XmlEvent::Start(element) => element,
+                XmlEvent::End if open.pop().is_none() => break,
+                XmlEvent::End | XmlEvent::Text(_) => continue,
+            };
+            let name = element.local_name();
+            let kind = match (name.as_ref(), open.last()) {
+                ("sp", _) => ShapeKind::Shape,
+                ("cxnSp", _) => ShapeKind::Connector,
+                ("pic", _) => ShapeKind::Picture,
+                // The type of the content replaces this.
+                ("graphicFrame", _) => ShapeKind::Shape,
+                ("grpSp", _) => ShapeKind::Group,
+                ("nvGrpSpPr" | "grpSpPr", Some(&Open::Group(index))) => {
+                    match drawing.shapes.get_mut(index) {
+                        Some(group) => group.read_content(reader)?,
+                        None => reader.skip_element()?,
+                    }
+                    continue;
+                }
+                ("AlternateContent", _) => {
+                    open.push(Open::Alternatives(drawing.shapes.len()));
+                    continue;
+                }
+                // The first version with a shape in it wins. The others show the same thing again.
+                ("Choice" | "Fallback", Some(&Open::Alternatives(before)))
+                    if drawing.shapes.len() == before =>
+                {
+                    open.push(Open::Alternative);
+                    continue;
+                }
+                _ => {
+                    reader.skip_element()?;
+                    continue;
+                }
+            };
+            if drawing.shapes.len() >= limits.shapes {
+                let message = format!("the drawing has more than {} shapes", limits.shapes);
+                drawing.warn_once(reader.warning(WarningCode::TooManyShapes, message));
+                reader.skip_element()?;
+                continue;
+            }
+            let groups = open.iter().filter_map(|open| match open {
+                Open::Group(index) => Some(*index),
+                _ => None,
+            });
+            let mut shape = Shape {
+                kind,
+                parent: groups.clone().next_back(),
+                ..Shape::default()
+            };
+            if kind != ShapeKind::Group {
+                shape.read_content(reader)?;
+            } else if groups.count() < limits.group_depth {
+                open.push(Open::Group(drawing.shapes.len()));
+            } else {
+                let message = format!("groups are nested deeper than {}", limits.group_depth);
+                drawing.warn_once(reader.warning(WarningCode::GroupTooDeep, message));
+                reader.skip_element()?;
+                continue;
+            }
+            drawing.shapes.push(shape);
+        }
+        Ok(drawing)
+    }
+
+    /// A hostile drawing can give millions of the same warning.
+    fn warn_once(&mut self, warning: Warning) {
+        if self.warnings.iter().all(|known| known.code != warning.code) {
+            self.warnings.push(warning);
+        }
+    }
+}
+
+impl Shape {
+    /// Reads up to the end of the element that `reader` has just entered.
+    fn read_content(&mut self, reader: &mut XmlReader) -> Result<(), Warning> {
+        let mut depth = 0;
+        while let Some(event) = reader.next_event()? {
+            let element = match event {
+                XmlEvent::Start(element) => element,
+                XmlEvent::End if depth == 0 => break,
+                XmlEvent::End => {
+                    depth -= 1;
+                    continue;
+                }
+                XmlEvent::Text(_) => continue,
+            };
+            match element.local_name().as_ref() {
+                "nvSpPr" | "nvCxnSpPr" | "nvPicPr" | "nvGraphicFramePr" | "cNvCxnSpPr" | "nvPr"
+                | "spPr" | "ln" | "graphic" => {
+                    depth += 1;
+                    continue;
+                }
+                "xfrm" => {
+                    self.transform = read_transform(reader, &element)?;
+                    continue;
+                }
+                "txBody" => {
+                    self.read_text(reader)?;
+                    continue;
+                }
+                "cNvPr" => {
+                    self.id = attribute(&element, "id").unwrap_or_default();
+                    self.name = attribute(&element, "name").unwrap_or_default();
+                }
+                "ph" => {
+                    self.placeholder = Some(Placeholder {
+                        kind: attribute(&element, "type").unwrap_or_else(|| "obj".to_owned()),
+                        index: attribute(&element, "idx").unwrap_or_else(|| "0".to_owned()),
+                    });
+                }
+                "stCxn" => self.start = attribute(&element, "id"),
+                "endCxn" => self.end = attribute(&element, "id"),
+                "prstGeom" => self.geometry = attribute(&element, "prst"),
+                // The head is at the start of the line and the tail at its end.
+                "headEnd" if has_arrowhead(&element) => {
+                    self.arrow = match self.arrow {
+                        Arrow::None | Arrow::Backward => Arrow::Backward,
+                        Arrow::Forward | Arrow::Both => Arrow::Both,
+                    };
+                }
+                "tailEnd" if has_arrowhead(&element) => {
+                    self.arrow = match self.arrow {
+                        Arrow::None | Arrow::Forward => Arrow::Forward,
+                        Arrow::Backward | Arrow::Both => Arrow::Both,
+                    };
+                }
+                "graphicData" => {
+                    let uri = attribute(&element, "uri").unwrap_or_default();
+                    self.kind = match uri.rsplit('/').next() {
+                        Some("table") => ShapeKind::Table,
+                        Some("chart" | "chartex") => ShapeKind::Chart,
+                        Some("diagram") => ShapeKind::SmartArt,
+                        _ => ShapeKind::Shape,
+                    };
+                }
+                _ => {}
+            }
+            reader.skip_element()?;
+        }
+        Ok(())
+    }
+
+    /// Goes by local names only, so that it also finds the text of equations.
+    fn read_text(&mut self, reader: &mut XmlReader) -> Result<(), Warning> {
+        let mut depth = 0;
+        let mut length = 0;
+        let mut has_paragraph = false;
+        let mut in_text = false;
+        let mut struck = false;
+        while let Some(event) = reader.next_event()? {
+            match event {
+                XmlEvent::Start(element) => {
+                    match element.local_name().as_ref() {
+                        "Fallback" => {
+                            reader.skip_element()?;
+                            continue;
+                        }
+                        "p" if !has_paragraph => has_paragraph = true,
+                        "p" | "br" => {
+                            self.text.push('\n');
+                            length += 1;
+                        }
+                        "r" | "fld" => struck = false,
+                        "rPr" => {
+                            let strike = attribute(&element, "strike");
+                            struck = matches!(strike.as_deref(), Some("sngStrike" | "dblStrike"));
+                        }
+                        "t" => in_text = true,
+                        _ => {}
+                    }
+                    depth += 1;
+                }
+                XmlEvent::End if depth == 0 => break,
+                XmlEvent::End => {
+                    depth -= 1;
+                    in_text = false;
+                }
+                XmlEvent::Text(text) if in_text => {
+                    let start = length;
+                    length += text.chars().count();
+                    self.text += &text;
+                    if struck {
+                        match self.struck.last_mut() {
+                            Some([_, end]) if *end == start => *end = length,
+                            _ => self.struck.push([start, length]),
+                        }
+                    }
+                }
+                XmlEvent::Text(_) => {}
+            }
+        }
+        Ok(())
+    }
+}
+
+/// `None` unless the element has both an offset and a size.
+fn read_transform(
+    reader: &mut XmlReader,
+    element: &BytesStart,
+) -> Result<Option<Transform>, Warning> {
+    let (mut offset, mut size, mut child_offset, mut child_size) = (None, None, None, None);
+    while let Some(event) = reader.next_event()? {
+        let element = match event {
+            XmlEvent::Start(element) => element,
+            XmlEvent::End => break,
+            XmlEvent::Text(_) => continue,
+        };
+        match element.local_name().as_ref() {
+            "off" => offset = pair(&element, "x", "y"),
+            "ext" => size = pair(&element, "cx", "cy"),
+            "chOff" => child_offset = pair(&element, "x", "y"),
+            "chExt" => child_size = pair(&element, "cx", "cy"),
+            _ => {}
+        }
+        reader.skip_element()?;
+    }
+    let (Some(offset), Some(size)) = (offset, size) else {
+        return Ok(None);
+    };
+    Ok(Some(Transform {
+        offset,
+        size,
+        child: child_offset.zip(child_size),
+        rotation: number(element, "rot").unwrap_or_default(),
+        flip_horizontal: is_true(element, "flipH"),
+        flip_vertical: is_true(element, "flipV"),
+    }))
+}
+
+fn pair(element: &BytesStart, first: &str, second: &str) -> Option<[i64; 2]> {
+    Some([number(element, first)?, number(element, second)?])
+}
+
+fn number(element: &BytesStart, name: &str) -> Option<i64> {
+    attribute(element, name)?.parse().ok()
+}
+
+fn is_true(element: &BytesStart, name: &str) -> bool {
+    matches!(attribute(element, name).as_deref(), Some("1" | "true"))
+}
+
+fn has_arrowhead(element: &BytesStart) -> bool {
+    attribute(element, "type").is_some_and(|kind| kind != "none")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn read_with(content: &str, limits: &Limits) -> Drawing {
+        let xml = format!("<p:x><p:spTree>{content}</p:spTree><p:after/></p:x>");
+        let mut reader = XmlReader::new("p.xml", &xml, limits);
+        reader.next_event().unwrap();
+        reader.next_event().unwrap();
+        let drawing = Drawing::read(&mut reader, limits).unwrap();
+        let next = reader.next_event().unwrap();
+        assert!(
+            matches!(&next, Some(XmlEvent::Start(start)) if start.name().as_ref() == "p:after"),
+            "{next:?}"
+        );
+        drawing
+    }
+
+    fn read(content: &str) -> Vec<Shape> {
+        let drawing = read_with(content, &Limits::default());
+        assert_eq!(drawing.warnings, []);
+        drawing.shapes
+    }
+
+    fn one(content: &str) -> Shape {
+        let [shape] = read(content).try_into().unwrap();
+        shape
+    }
+
+    fn sp(id: &str, rest: &str) -> String {
+        format!("<p:sp><p:nvSpPr><p:cNvPr id='{id}' name='n{id}'/></p:nvSpPr>{rest}</p:sp>")
+    }
+
+    fn group(id: &str, content: &str) -> String {
+        format!(
+            "<p:grpSp><p:nvGrpSpPr><p:cNvPr id='{id}'/></p:nvGrpSpPr><p:grpSpPr/>{content}</p:grpSp>"
+        )
+    }
+
+    fn text(paragraphs: &str) -> (String, Vec<TextRange>) {
+        let shape = one(&sp(
+            "1",
+            &format!("<p:txBody><a:bodyPr/>{paragraphs}</p:txBody>"),
+        ));
+        (shape.text, shape.struck)
+    }
+
+    /// ID and position of the group of each shape.
+    fn parents(shapes: &[Shape]) -> Vec<(&str, Option<usize>)> {
+        shapes
+            .iter()
+            .map(|shape| (&*shape.id, shape.parent))
+            .collect()
+    }
+
+    #[test]
+    fn a_shape() {
+        let shape = one(
+            "<p:sp><p:nvSpPr><p:cNvPr id='14' name='箱 &amp; 1'><a:hlinkClick r:id=''/></p:cNvPr>\
+             <p:cNvSpPr txBox='1'/><p:nvPr><p:ph type='body' idx='3'/></p:nvPr></p:nvSpPr>\
+             <p:spPr><a:xfrm rot='-5400000' flipV='true'><a:off x='-1' y='2'/><a:ext cx='3' cy='4'/></a:xfrm>\
+             <a:prstGeom prst='flowChartDecision'><a:avLst/></a:prstGeom></p:spPr>\
+             <p:txBody><a:p><a:r><a:t>図</a:t></a:r></a:p></p:txBody></p:sp>",
+        );
+        let expected = Shape {
+            id: "14".into(),
+            name: "箱 & 1".into(),
+            placeholder: Some(Placeholder {
+                kind: "body".into(),
+                index: "3".into(),
+            }),
+            transform: Some(Transform {
+                offset: [-1, 2],
+                size: [3, 4],
+                rotation: -5_400_000,
+                flip_vertical: true,
+                ..Transform::default()
+            }),
+            geometry: Some("flowChartDecision".into()),
+            text: "図".into(),
+            ..Shape::default()
+        };
+        assert_eq!(shape, expected);
+    }
+
+    #[test]
+    fn a_shape_that_says_nothing_about_itself() {
+        assert_eq!(one("<p:sp/>"), Shape::default());
+        let shape = one(
+            "<p:sp><p:nvSpPr><p:nvPr><p:ph/></p:nvPr></p:nvSpPr><p:spPr><a:custGeom/></p:spPr></p:sp>",
+        );
+        let placeholder = Placeholder {
+            kind: "obj".into(),
+            index: "0".into(),
+        };
+        assert_eq!(
+            shape,
+            Shape {
+                placeholder: Some(placeholder),
+                ..Shape::default()
+            }
+        );
+    }
+
+    #[test]
+    fn a_position_that_is_not_complete_or_not_a_number_is_none() {
+        for xfrm in [
+            "<a:xfrm/>",
+            "<a:xfrm><a:off x='1' y='2'/></a:xfrm>",
+            "<a:xfrm><a:off x='1'/><a:ext cx='3' cy='4'/></a:xfrm>",
+            "<a:xfrm><a:off x='1' y='9223372036854775808'/><a:ext cx='3' cy='4'/></a:xfrm>",
+        ] {
+            assert_eq!(
+                one(&sp("1", &format!("<p:spPr>{xfrm}</p:spPr>"))).transform,
+                None,
+                "{xfrm}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_connector() {
+        let shape = one(
+            "<p:cxnSp><p:nvCxnSpPr><p:cNvPr id='5' name='c'/><p:cNvCxnSpPr><a:stCxn id='14' idx='2'/>\
+             <a:endCxn id='7' idx='0'/></p:cNvCxnSpPr><p:nvPr/></p:nvCxnSpPr>\
+             <p:spPr><a:prstGeom prst='line'/><a:ln><a:tailEnd type='triangle'/></a:ln></p:spPr></p:cxnSp>",
+        );
+        assert_eq!(shape.kind, ShapeKind::Connector);
+        assert_eq!(shape.start.as_deref(), Some("14"));
+        assert_eq!(shape.end.as_deref(), Some("7"));
+        assert_eq!(shape.arrow, Arrow::Forward);
+    }
+
+    #[test]
+    fn arrowheads() {
+        for (ends, arrow) in [
+            ("<a:headEnd type='oval'/>", Arrow::Backward),
+            ("<a:tailEnd type='arrow'/>", Arrow::Forward),
+            (
+                "<a:headEnd type='arrow'/><a:tailEnd type='arrow'/>",
+                Arrow::Both,
+            ),
+            (
+                "<a:tailEnd type='arrow'/><a:headEnd type='arrow'/>",
+                Arrow::Both,
+            ),
+            ("<a:headEnd type='none'/><a:tailEnd/>", Arrow::None),
+            ("<a:solidFill/>", Arrow::None),
+        ] {
+            let shape = one(&sp("1", &format!("<p:spPr><a:ln>{ends}</a:ln></p:spPr>")));
+            assert_eq!(shape.arrow, arrow, "{ends}");
+        }
+    }
+
+    #[test]
+    fn pictures_and_frames() {
+        assert_eq!(
+            one("<p:pic><p:nvPicPr><p:cNvPr id='1'/></p:nvPicPr><p:blipFill/></p:pic>").kind,
+            ShapeKind::Picture
+        );
+        for (uri, kind) in [
+            (
+                "http://schemas.openxmlformats.org/drawingml/2006/table",
+                ShapeKind::Table,
+            ),
+            (
+                "http://purl.oclc.org/ooxml/drawingml/table",
+                ShapeKind::Table,
+            ),
+            (
+                "http://schemas.openxmlformats.org/drawingml/2006/chart",
+                ShapeKind::Chart,
+            ),
+            (
+                "http://schemas.microsoft.com/office/drawing/2014/chartex",
+                ShapeKind::Chart,
+            ),
+            (
+                "http://schemas.openxmlformats.org/drawingml/2006/diagram",
+                ShapeKind::SmartArt,
+            ),
+            (
+                "http://schemas.openxmlformats.org/presentationml/2006/ole",
+                ShapeKind::Shape,
+            ),
+        ] {
+            // An embedded object holds a preview picture with an ID and a position of its own.
+            let shape = one(&format!(
+                "<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id='9'/></p:nvGraphicFramePr>\
+                 <p:xfrm><a:off x='1' y='2'/><a:ext cx='3' cy='4'/></p:xfrm>\
+                 <a:graphic><a:graphicData uri='{uri}'><p:pic><p:nvPicPr><p:cNvPr id='0'/></p:nvPicPr>\
+                 <p:spPr><a:xfrm><a:off x='5' y='5'/><a:ext cx='5' cy='5'/></a:xfrm></p:spPr></p:pic>\
+                 <a:txBody><a:p><a:r><a:t>cell</a:t></a:r></a:p></a:txBody></a:graphicData></a:graphic></p:graphicFrame>"
+            ));
+            assert_eq!(
+                (shape.kind, &*shape.id, &*shape.text),
+                (kind, "9", ""),
+                "{uri}"
+            );
+            assert_eq!(shape.transform.unwrap().offset, [1, 2]);
+        }
+    }
+
+    #[test]
+    fn groups() {
+        let shapes = read(
+            &(sp("1", "")
+                + &group(
+                    "2",
+                    &(sp("3", "") + &group("4", &sp("5", "")) + &sp("6", "")),
+                )
+                + &sp("7", "")),
+        );
+        assert_eq!(
+            parents(&shapes),
+            [
+                ("1", None),
+                ("2", None),
+                ("3", Some(1)),
+                ("4", Some(1)),
+                ("5", Some(3)),
+                ("6", Some(1)),
+                ("7", None)
+            ]
+        );
+        let kinds: Vec<_> = shapes
+            .iter()
+            .filter(|shape| shape.kind == ShapeKind::Group)
+            .map(|shape| &*shape.id)
+            .collect();
+        assert_eq!(kinds, ["2", "4"]);
+    }
+
+    #[test]
+    fn the_coordinates_of_a_group() {
+        let shape = one(
+            "<p:nvGrpSpPr><p:cNvPr id='1'/></p:nvGrpSpPr><p:grpSpPr><a:xfrm/></p:grpSpPr>\
+             <p:grpSp><p:nvGrpSpPr><p:cNvPr id='2'/></p:nvGrpSpPr><p:grpSpPr><a:xfrm flipH='1'><a:off x='1' y='2'/>\
+             <a:ext cx='3' cy='4'/><a:chOff x='5' y='6'/><a:chExt cx='7' cy='8'/></a:xfrm></p:grpSpPr></p:grpSp>",
+        );
+        assert_eq!(shape.id, "2");
+        let transform = Transform {
+            offset: [1, 2],
+            size: [3, 4],
+            child: Some(([5, 6], [7, 8])),
+            flip_horizontal: true,
+            ..Transform::default()
+        };
+        assert_eq!(shape.transform, Some(transform));
+    }
+
+    #[test]
+    fn groups_nested_too_deep_are_skipped() {
+        let limits = Limits {
+            group_depth: 2,
+            ..Limits::default()
+        };
+        let deep = |id: &str| group(id, &sp("x", ""));
+        let content = group(
+            "1",
+            &(group("2", &(deep("a") + &sp("3", "") + &deep("b"))) + &sp("4", "")),
+        );
+        let drawing = read_with(&content, &limits);
+        assert_eq!(
+            parents(&drawing.shapes),
+            [("1", None), ("2", Some(0)), ("3", Some(1)), ("4", Some(0))]
+        );
+        let [warning] = &*drawing.warnings else {
+            panic!("{:?}", drawing.warnings);
+        };
+        assert_eq!(warning.code, WarningCode::GroupTooDeep);
+        assert_eq!(warning.part.as_deref(), Some("p.xml"));
+    }
+
+    #[test]
+    fn only_the_first_shapes_are_read_when_there_are_too_many() {
+        let limits = Limits {
+            shapes: 3,
+            group_depth: 1,
+            ..Limits::default()
+        };
+        let start = sp("1", "") + &group("2", &(group("deep", "") + &sp("3", "")));
+        let drawing = read_with(&start, &limits);
+        assert_eq!(drawing.shapes.len(), 3);
+        assert_eq!(drawing.warnings.len(), 1);
+
+        let drawing = read_with(
+            &(start + &sp("4", "") + &group("5", "") + &sp("6", "")),
+            &limits,
+        );
+        assert_eq!(
+            parents(&drawing.shapes),
+            [("1", None), ("2", None), ("3", Some(1))]
+        );
+        let codes: Vec<_> = drawing
+            .warnings
+            .iter()
+            .map(|warning| warning.code)
+            .collect();
+        assert_eq!(
+            codes,
+            [WarningCode::GroupTooDeep, WarningCode::TooManyShapes]
+        );
+    }
+
+    #[test]
+    fn default_group_depth() {
+        let nested =
+            |depth: usize| (0..depth).fold(String::new(), |content, _| group("1", &content));
+        assert_eq!(read(&nested(64)).len(), 64);
+        let drawing = read_with(&nested(65), &Limits::default());
+        assert_eq!((drawing.shapes.len(), drawing.warnings.len()), (64, 1));
+    }
+
+    #[test]
+    fn reads_one_of_several_alternatives() {
+        let alternatives = |choice: &str, fallback: &str| {
+            format!(
+                "<mc:AlternateContent><mc:Choice Requires='z'>{choice}</mc:Choice><mc:Fallback>{fallback}</mc:Fallback></mc:AlternateContent>"
+            )
+        };
+        let (a, b) = (sp("a", ""), sp("b", ""));
+        let ink = "<p:contentPart r:id='rId1'/>";
+        let content = alternatives(&a, &b)
+            + &alternatives(ink, &b)
+            + &group("g", &alternatives(&group("h", &a), &b));
+        assert_eq!(
+            parents(&read(&content)),
+            [
+                ("a", None),
+                ("b", None),
+                ("g", None),
+                ("h", Some(2)),
+                ("a", Some(3))
+            ]
+        );
+    }
+
+    #[test]
+    fn paragraphs_and_line_breaks() {
+        let content = "<a:p><a:pPr/><a:r><a:rPr/><a:t>P&amp;</a:t></a:r><a:r><a:t>L</a:t></a:r><a:br/><a:fld><a:t>2</a:t></a:fld></a:p>\n\
+                       <a:p><a:endParaRPr/></a:p><a:p><a:r><a:t> x </a:t></a:r></a:p>";
+        assert_eq!(text(content), ("P&L\n2\n\n x ".into(), vec![]));
+    }
+
+    #[test]
+    fn text_of_an_equation() {
+        let run = |text: &str| format!("<m:r><m:rPr/><a:rPr/><m:t>{text}</m:t></m:r>");
+        let content = format!(
+            "<a:p><mc:AlternateContent><mc:Choice><a14:m><m:oMath>{}{}</m:oMath></a14:m></mc:Choice>\
+             <mc:Fallback><a:r><a:t>no</a:t></a:r></mc:Fallback></mc:AlternateContent></a:p>",
+            run("a="),
+            run("b")
+        );
+        assert_eq!(text(&content).0, "a=b");
+    }
+
+    #[test]
+    fn struck_ranges_count_code_points() {
+        let run = |strike: &str, text: &str| {
+            format!("<a:r><a:rPr strike='{strike}'/><a:t>{text}</a:t></a:r>")
+        };
+        let line = run("noStrike", "旧𠮷")
+            + &run("sngStrike", "システム")
+            + &run("dblStrike", "A")
+            + "<a:r><a:t>新</a:t></a:r>";
+        assert_eq!(
+            text(&format!("<a:p>{line}</a:p>")),
+            ("旧𠮷システムA新".into(), vec![[2, 7]])
+        );
+
+        let struck = run("sngStrike", "ab");
+        let broken = format!(
+            "<a:p>{struck}<a:br><a:rPr strike='sngStrike'/></a:br>{struck}</a:p><a:p>{struck}</a:p>"
+        );
+        assert_eq!(
+            text(&broken),
+            ("ab\nab\nab".into(), vec![[0, 2], [3, 5], [6, 8]])
+        );
+        assert_eq!(
+            text(&format!("<a:p>{}</a:p>", run("sngStrike", ""))),
+            (String::new(), vec![])
+        );
+    }
+
+    #[test]
+    fn a_broken_drawing_is_an_error() {
+        let mut reader = XmlReader::new("p.xml", "<a><p:sp><p:spPr>", &Limits::default());
+        reader.next_event().unwrap();
+        let warning = Drawing::read(&mut reader, &Limits::default()).unwrap_err();
+        assert_eq!(warning.code, WarningCode::XmlMalformed);
+    }
+}

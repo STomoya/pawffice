@@ -116,6 +116,20 @@ impl<'a> XmlReader<'a> {
         Ok(Some(XmlEvent::Text(text)))
     }
 
+    /// Skips the rest of the element that the last event has started.
+    pub fn skip_element(&mut self) -> Result<(), Warning> {
+        let mut depth = 0;
+        while let Some(event) = self.next_event()? {
+            match event {
+                XmlEvent::Start(_) => depth += 1,
+                XmlEvent::End if depth == 0 => break,
+                XmlEvent::End => depth -= 1,
+                XmlEvent::Text(_) => {}
+            }
+        }
+        Ok(())
+    }
+
     /// Problems that did not stop the reader.
     pub fn into_warnings(self) -> Vec<Warning> {
         self.unknown_entity.into_iter().collect()
@@ -141,7 +155,7 @@ impl<'a> XmlReader<'a> {
         self.warning(WarningCode::XmlMalformed, format!("malformed XML: {error}"))
     }
 
-    fn warning(&self, code: WarningCode, message: String) -> Warning {
+    pub(crate) fn warning(&self, code: WarningCode, message: String) -> Warning {
         Warning {
             code,
             message,

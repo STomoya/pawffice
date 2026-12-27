@@ -1,5 +1,4 @@
 use std::collections::{BTreeMap, BTreeSet};
-use std::f64::consts::FRAC_1_SQRT_2;
 
 use crate::position::Frame;
 use crate::{
@@ -445,28 +444,22 @@ fn ellipse_distance_squared([x, y]: [f64; 2], [half_x, half_y]: [f64; 2]) -> f64
     if unit_x * unit_x + unit_y * unit_y <= 1.0 {
         return 0.0;
     }
-    // There is no formula for the nearest point. Each step replaces the ellipse by the circle that
-    // fits it best at the last guess.
-    let (mut cos, mut sin) = (FRAC_1_SQRT_2, FRAC_1_SQRT_2);
-    let focus = half_x * half_x - half_y * half_y;
-    for _ in 0..4 {
-        let (center_x, center_y) = (
-            focus * cos * cos * cos / half_x,
-            -focus * sin * sin * sin / half_y,
-        );
-        let (radius_x, radius_y) = (half_x * cos - center_x, half_y * sin - center_y);
-        let (to_x, to_y) = (x - center_x, y - center_y);
-        let radius = (radius_x * radius_x + radius_y * radius_y).sqrt();
-        let scale = radius / (to_x * to_x + to_y * to_y).sqrt();
-        let next_cos = ((to_x * scale + center_x) / half_x).clamp(0.0, 1.0);
-        let next_sin = ((to_y * scale + center_y) / half_y).clamp(0.0, 1.0);
-        let length = (next_cos * next_cos + next_sin * next_sin).sqrt();
-        // Not a number when the point is in the center of the circle.
-        if length > 0.0 {
-            (cos, sin) = (next_cos / length, next_sin / length);
+    // The nearest point is at the root of a falling curve, with a formula too long to be useful.
+    // Starting below the root, Newton's method comes closer with each step and never goes past it.
+    let (square_x, square_y) = (half_x * half_x, half_y * half_y);
+    let start_x = half_x * x - square_x;
+    let mut root = start_x.max(half_y * y - square_y).max(0.0);
+    for _ in 0..32 {
+        let (sum_x, sum_y) = (root + square_x, root + square_y);
+        let (part_x, part_y) = (half_x * x / sum_x, half_y * y / sum_y);
+        let (part_x, part_y) = (part_x * part_x, part_y * part_y);
+        let step = (part_x + part_y - 1.0) / (2.0 * (part_x / sum_x + part_y / sum_y));
+        root += step;
+        if step <= root * 1e-9 {
+            break;
         }
     }
-    let (off_x, off_y) = (x - half_x * cos, y - half_y * sin);
+    let (off_x, off_y) = (x * root / (root + square_x), y * root / (root + square_y));
     off_x * off_x + off_y * off_y
 }
 
@@ -1142,6 +1135,8 @@ mod tests {
         assert!(!hit(drawn("rect", [0, 0, 100, 0], same), [200, 0]));
         assert!(!hit(drawn("ellipse", [0, 0, 100, 0], same), [200, 0]));
         assert!(hit(drawn("ellipse", [0, 0, 100, 0], same), [105, 0]));
+        assert!(hit(drawn("ellipse", [0, 0, 100, 0], same), [50, 5]));
+        assert!(hit(drawn("ellipse", [0, 0, 0, 100], same), [5, 50]));
     }
 
     #[test]
@@ -1310,19 +1305,20 @@ mod tests {
             prop_assert_eq!(snapped(&edge.to), expected);
         }
 
+        /// Goes straight out from a point of the ellipse, so that this point is the nearest.
         #[test]
-        fn distance_to_an_ellipse(x in 0.0..300_000.0_f64, y in 0.0..300_000.0_f64, a in 1.0..200_000.0_f64, b in 1.0..200_000.0_f64) {
-            let found = ellipse_distance_squared([x, y], [a, b]).sqrt();
-            if (x / a).powi(2) + (y / b).powi(2) <= 1.0 {
-                prop_assert_eq!(found, 0.0);
-            } else {
-                let nearest = (0..=20_000).map(|step| {
-                    let (sin, cos) = (f64::from(step) / 20_000.0 * std::f64::consts::FRAC_PI_2).sin_cos();
-                    (x - a * cos).hypot(y - b * sin)
-                }).fold(f64::INFINITY, f64::min);
-                // A tenth of a percent of the distance for snapping.
-                prop_assert!((found - nearest).abs() < 100.0, "{} {}", found, nearest);
-            }
+        fn distance_to_an_ellipse(
+            angle in 0.0..std::f64::consts::FRAC_PI_2,
+            half in [-3.0..7.5_f64, -3.0..7.5_f64],
+            distance in 2.0..200_000.0_f64,
+        ) {
+            let [a, b] = half.map(|power| 10_f64.powf(power));
+            let (sin, cos) = angle.sin_cos();
+            let length = (cos / a).hypot(sin / b);
+            let point = [a * cos + distance * cos / a / length, b * sin + distance * sin / b / length];
+            let found = ellipse_distance_squared(point, [a, b]).sqrt();
+            prop_assert!((found - distance).abs() < 1.0, "{} {}", found, distance);
+            prop_assert_eq!(ellipse_distance_squared([a * cos * 0.999, b * sin * 0.999], [a, b]), 0.0);
         }
     }
 }

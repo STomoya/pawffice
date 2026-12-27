@@ -13,6 +13,7 @@ libfuzzer-sys = "0.4.13"
 pawffice_core = { path = "../crates/pawffice_core" }
 pawffice_pptx = { path = "../crates/pawffice_pptx" }
 serde_json = "1.0.157"
+zip = { version = "=9.10.1", default-features = false }
 
 [lints.rust]
 unsafe_code = "forbid"
@@ -27,6 +28,13 @@ bench = false
 [[bin]]
 name = "open_pptx"
 path = "fuzz_targets/open_pptx.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "pptx_parts"
+path = "fuzz_targets/pptx_parts.rs"
 test = false
 doc = false
 bench = false

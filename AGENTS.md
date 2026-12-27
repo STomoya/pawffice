@@ -37,6 +37,7 @@ Run `just check` before calling a task done. It runs everything a pull request m
 | `just test`                    | Rust tests                                            |
 | `just msrv`                    | Build check on the oldest supported Rust version      |
 | `just deny`                    | Dependency licenses, advisories and sources           |
+| `just fuzz-check`              | Checks that the fuzz targets still compile            |
 | `just py-lint`                 | Python formatting and lint (ruff)                     |
 | `just py-types`                | Python type check (pyrefly)                           |
 | `just py-test`                 | Builds the binding and runs pytest                    |

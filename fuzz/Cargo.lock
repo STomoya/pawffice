@@ -264,6 +264,7 @@ dependencies = [
  "pawffice_core",
  "pawffice_pptx",
  "serde_json",
+ "zip",
 ]
 
 [[package]]

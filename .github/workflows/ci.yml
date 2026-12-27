@@ -19,7 +19,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu]
-        recipe: [fmt-check, lint, msrv, deny, py-lint, py-types]
+        recipe: [fmt-check, lint, msrv, deny, fuzz-check, py-lint, py-types]
         include:
           # The output must be byte-identical on every platform, so the tests run on both.
           - { os: ubuntu, recipe: test }
@@ -38,6 +38,8 @@ jobs:
           tool: just@1.60.0,uv@0.14.0,cargo-deny@0.22.3
       - if: matrix.recipe == 'msrv'
         run: rustup toolchain install "$(just --evaluate msrv)" --profile minimal
+      - if: matrix.recipe == 'fuzz-check'
+        run: rustup toolchain install "$(just --evaluate nightly)" --profile minimal
       - run: just ${{ matrix.recipe }}
 
   # The one required status check, so that renaming a job above never blocks merging.

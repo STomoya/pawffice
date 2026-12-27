@@ -23,6 +23,7 @@ Install [just](https://github.com/casey/just), [cargo-deny](https://github.com/E
 ```sh
 rustup toolchain install
 rustup toolchain install 1.89.0 --profile minimal
+rustup toolchain install nightly-2026-12-24 --profile minimal
 just check
 ```
 

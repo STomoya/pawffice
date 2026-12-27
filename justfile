@@ -9,7 +9,7 @@ default:
     @just --list
 
 # Everything a pull request must pass
-check: fmt-check lint test msrv deny py-lint py-types py-test
+check: fmt-check lint test msrv deny fuzz-check py-lint py-types py-test
 
 # Format the code
 fmt:
@@ -33,6 +33,10 @@ deny:
 
 advisories:
     cargo deny check advisories
+
+# Check that the fuzz targets still compile
+fuzz-check:
+    cargo +{{ nightly }} check --manifest-path fuzz/Cargo.toml --locked
 
 # Fuzz one target, for example: just fuzz drawing_xml 600
 fuzz target seconds="60":

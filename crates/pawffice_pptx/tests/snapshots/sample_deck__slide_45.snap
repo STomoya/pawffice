@@ -1,0 +1,1230 @@
+---
+source: crates/pawffice_pptx/tests/sample_deck.rs
+expression: page
+---
+{
+  "kind": "slide",
+  "index": 45,
+  "hidden": false,
+  "title": "（参考） GIF対応コンバータについて（アドレス・ベース・レジストリ・ジオコーダ(*) ）",
+  "nodes": [
+    {
+      "id": "s45/3",
+      "kind": "shape",
+      "geometry": null,
+      "text": "45",
+      "parent": null,
+      "bbox": [
+        11472333,
+        6545263,
+        651934,
+        304800
+      ]
+    },
+    {
+      "id": "s45/5",
+      "kind": "shape",
+      "geometry": "rect",
+      "text": "（参考） GIF対応コンバータについて（アドレス・ベース・レジストリ・ジオコーダ(*) ）",
+      "parent": null,
+      "bbox": [
+        142558,
+        208738,
+        11498058,
+        547842
+      ]
+    },
+    {
+      "id": "s45/83",
+      "kind": "shape",
+      "geometry": "rect",
+      "text": "アドレス・ベース・レジストリ・ジオコーダ(以下ABRジオコーダと記載)は、住所文字列を入力すると、アドレス・ベース・レジストリの町字データ等と突合し、文字の揺らぎを吸収した上で、正規化された住所文字列・町字ID・緯度経度等を出力します。　",
+      "parent": null,
+      "bbox": [
+        119336,
+        836712,
+        11809312,
+        1815882
+      ]
+    },
+    {
+      "id": "s45/2",
+      "kind": "shape",
+      "geometry": "rect",
+      "text": "住所文字列あり\n緯度経度なしデータ",
+      "parent": null,
+      "bbox": [
+        1559496,
+        3065858,
+        1815406,
+        1209368
+      ]
+    },
+    {
+      "id": "s45/4",
+      "kind": "shape",
+      "geometry": "can",
+      "text": "住所文字列\n町字ID\n代表点緯度経度",
+      "parent": null,
+      "bbox": [
+        6222339,
+        3102377,
+        1316978,
+        595699
+      ]
+    },
+    {
+      "id": "s45/6",
+      "kind": "picture",
+      "geometry": "rect",
+      "text": "",
+      "parent": null,
+      "bbox": [
+        4478005,
+        3021990,
+        844819,
+        844819
+      ],
+      "image_hash": "bb67e50f8464f093a5991505272a1752ca328d076fda48b70871f45fd9601a11"
+    },
+    {
+      "id": "s45/7",
+      "kind": "group",
+      "geometry": null,
+      "text": "",
+      "parent": null,
+      "bbox": [
+        2050338,
+        3181386,
+        807070,
+        540834
+      ]
+    },
+    {
+      "id": "s45/8",
+      "kind": "shape",
+      "geometry": "flowChartProcess",
+      "text": "",
+      "parent": "s45/7",
+      "bbox": [
+        2051238,
+        3181386,
+        806170,
+        141094
+      ]
+    },
+    {
+      "id": "s45/9",
+      "kind": "shape",
+      "geometry": "rect",
+      "text": "",
+      "parent": "s45/7",
+      "bbox": [
+        2052371,
+        3334178,
+        265346,
+        132099
+      ]
+    },
+    {
+      "id": "s45/10",
+      "kind": "shape",
+      "geometry": "rect",
+      "text": "",
+      "parent": "s45/7",
+      "bbox": [
+        2322922,
+        3334178,
+        265346,
+        132099
+      ]
+    },
+    {
+      "id": "s45/11",
+      "kind": "shape",
+      "geometry": "rect",
+      "text": "",
+      "parent": "s45/7",
+      "bbox": [
+        2588268,
+        3334178,
+        265346,
+        132099
+      ]
+    },
+    {
+      "id": "s45/12",
+      "kind": "shape",
+      "geometry": "rect",
+      "text": "",
+      "parent": "s45/7",
+      "bbox": [
+        2050338,
+        3462149,
+        265346,
+        132099
+      ]
+    },
+    {
+      "id": "s45/13",
+      "kind": "shape",
+      "geometry": "rect",
+      "text": "",
+      "parent": "s45/7",
+      "bbox": [
+        2323446,
+        3462149,
+        265346,
+        132099
+      ]
+    },
+    {
+      "id": "s45/14",
+      "kind": "shape",
+      "geometry": "rect",
+      "text": "",
+      "parent": "s45/7",
+      "bbox": [
+        2588792,
+        3462149,
+        265346,
+        132099
+      ]
+    },
+    {
+      "id": "s45/15",
+      "kind": "shape",
+      "geometry": "rect",
+      "text": "",
+      "parent": "s45/7",
+      "bbox": [
+        2052373,
+        3590121,
+        265346,
+        132099
+      ]
+    },
+    {
+      "id": "s45/16",
+      "kind": "shape",
+      "geometry": "rect",
+      "text": "",
+      "parent": "s45/7",
+      "bbox": [
+        2322924,
+        3590121,
+        265346,
+        132099
+      ]
+    },
+    {
+      "id": "s45/17",
+      "kind": "shape",
+      "geometry": "rect",
+      "text": "",
+      "parent": "s45/7",
+      "bbox": [
+        2588270,
+        3590121,
+        265346,
+        132099
+      ]
+    },
+    {
+      "id": "s45/19",
+      "kind": "shape",
+      "geometry": "rect",
+      "text": "住所文字列",
+      "parent": null,
+      "bbox": [
+        3060174,
+        3478837,
+        1563329,
+        304800
+      ]
+    },
+    {
+      "id": "s45/20",
+      "kind": "shape",
+      "geometry": "rect",
+      "text": "住所階層分割\n揺らぎの吸収",
+      "parent": null,
+      "bbox": [
+        4158077,
+        3815856,
+        1563329,
+        464786
+      ]
+    },
+    {
+      "id": "s45/22",
+      "kind": "shape",
+      "geometry": "rect",
+      "text": "突合",
+      "parent": null,
+      "bbox": [
+        5314682,
+        3474599,
+        844819,
+        304800
+      ]
+    },
+    {
+      "id": "s45/23",
+      "kind": "shape",
+      "geometry": "rect",
+      "text": "住所文字列あり\n緯度経度なしデータ",
+      "parent": null,
+      "bbox": [
+        9381144,
+        2933859,
+        1815406,
+        1209368
+      ]
+    },
+    {
+      "id": "s45/24",
+      "kind": "group",
+      "geometry": null,
+      "text": "",
+      "parent": null,
+      "bbox": [
+        9871986,
+        3049387,
+        807070,
+        540834
+      ]
+    },
+    {
+      "id": "s45/25",
+      "kind": "shape",
+      "geometry": "flowChartProcess",
+      "text": "",
+      "parent": "s45/24",
+      "bbox": [
+        9872886,
+        3049387,
+        806170,
+        141094
+      ]
+    },
+    {
+      "id": "s45/26",
+      "kind": "shape",
+      "geometry": "rect",
+      "text": "",
+      "parent": "s45/24",
+      "bbox": [
+        9874019,
+        3202179,
+        265346,
+        132099
+      ]
+    },
+    {
+      "id": "s45/27",
+      "kind": "shape",
+      "geometry": "rect",
+      "text": "",
+      "parent": "s45/24",
+      "bbox": [
+        10144570,
+        3202179,
+        265346,
+        132099
+      ]
+    },
+    {
+      "id": "s45/28",
+      "kind": "shape",
+      "geometry": "rect",
+      "text": "",
+      "parent": "s45/24",
+      "bbox": [
+        10409916,
+        3202179,
+        265346,
+        132099
+      ]
+    },
+    {
+      "id": "s45/29",
+      "kind": "shape",
+      "geometry": "rect",
+      "text": "",
+      "parent": "s45/24",
+      "bbox": [
+        9871986,
+        3330150,
+        265346,
+        132099
+      ]
+    },
+    {
+      "id": "s45/30",
+      "kind": "shape",
+      "geometry": "rect",
+      "text": "",
+      "parent": "s45/24",
+      "bbox": [
+        10145094,
+        3330150,
+        265346,
+        132099
+      ]
+    },
+    {
+      "id": "s45/31",
+      "kind": "shape",
+      "geometry": "rect",
+      "text": "",
+      "parent": "s45/24",
+      "bbox": [
+        10410440,
+        3330150,
+        265346,
+        132099
+      ]
+    },
+    {
+      "id": "s45/32",
+      "kind": "shape",
+      "geometry": "rect",
+      "text": "",
+      "parent": "s45/24",
+      "bbox": [
+        9874021,
+        3458122,
+        265346,
+        132099
+      ]
+    },
+    {
+      "id": "s45/33",
+      "kind": "shape",
+      "geometry": "rect",
+      "text": "",
+      "parent": "s45/24",
+      "bbox": [
+        10144572,
+        3458122,
+        265346,
+        132099
+      ]
+    },
+    {
+      "id": "s45/34",
+      "kind": "shape",
+      "geometry": "rect",
+      "text": "",
+      "parent": "s45/24",
+      "bbox": [
+        10409918,
+        3458122,
+        265346,
+        132099
+      ]
+    },
+    {
+      "id": "s45/36",
+      "kind": "shape",
+      "geometry": "rect",
+      "text": "緯度経度\n町字ID\n正規化住所文字列\nマッチングレベル",
+      "parent": null,
+      "bbox": [
+        7532754,
+        3480872,
+        1942000,
+        944233
+      ]
+    },
+    {
+      "id": "s45/37",
+      "kind": "shape",
+      "geometry": "roundRect",
+      "text": "全国地方公共団体コード : 131016\n町字ID : 0056000\nマッチングレベル：8\n住居表示フラグ : 1\n経度 : 139.73495\n緯度 : 35.681411\n都道府県 : 東京都\n市区町村 : 千代田区\n大字・町 : 紀尾井町\n丁目 : \n小字 : \n街区 : 1\n住居番号 : 3",
+      "parent": null,
+      "bbox": [
+        9231015,
+        4290061,
+        2296352,
+        2399991
+      ]
+    },
+    {
+      "id": "s45/38",
+      "kind": "shape",
+      "geometry": "roundRect",
+      "text": "東京都千代田区紀尾井町1-3ｃ",
+      "parent": null,
+      "bbox": [
+        1266607,
+        4344070,
+        2401183,
+        237058
+      ]
+    },
+    {
+      "id": "s45/39",
+      "kind": "shape",
+      "geometry": "roundRect",
+      "text": "",
+      "parent": null,
+      "bbox": [
+        4319827,
+        2870737,
+        3387961,
+        1473334
+      ]
+    },
+    {
+      "id": "s45/40",
+      "kind": "shape",
+      "geometry": "rect",
+      "text": "ジオコーディング",
+      "parent": null,
+      "bbox": [
+        4830035,
+        2730891,
+        2290244,
+        252958
+      ]
+    },
+    {
+      "id": "s45/41",
+      "kind": "shape",
+      "geometry": "flowChartProcess",
+      "text": "c",
+      "parent": null,
+      "bbox": [
+        9289529,
+        4986979,
+        1203925,
+        340341
+      ]
+    },
+    {
+      "id": "s45/42",
+      "kind": "group",
+      "geometry": null,
+      "text": "",
+      "parent": null,
+      "bbox": [
+        5095800,
+        4916030,
+        2084375,
+        1070531
+      ]
+    },
+    {
+      "id": "s45/43",
+      "kind": "group",
+      "geometry": null,
+      "text": "",
+      "parent": "s45/42",
+      "bbox": [
+        5095800,
+        4994452,
+        2084375,
+        992109
+      ]
+    },
+    {
+      "id": "s45/45",
+      "kind": "shape",
+      "geometry": "flowChartDecision",
+      "text": "",
+      "parent": "s45/43",
+      "bbox": [
+        5095800,
+        4994452,
+        2084375,
+        992109
+      ]
+    },
+    {
+      "id": "s45/47",
+      "kind": "shape",
+      "geometry": null,
+      "text": "",
+      "parent": "s45/43",
+      "bbox": [
+        5691129,
+        5299648,
+        536189,
+        354671
+      ]
+    },
+    {
+      "id": "s45/55",
+      "kind": "shape",
+      "geometry": null,
+      "text": "",
+      "parent": "s45/43",
+      "bbox": [
+        5691129,
+        5300369,
+        536189,
+        352762
+      ]
+    },
+    {
+      "id": "s45/62",
+      "kind": "shape",
+      "geometry": null,
+      "text": "",
+      "parent": "s45/43",
+      "bbox": [
+        6227318,
+        5543960,
+        646865,
+        208781
+      ]
+    },
+    {
+      "id": "s45/63",
+      "kind": "shape",
+      "geometry": null,
+      "text": "",
+      "parent": "s45/43",
+      "bbox": [
+        6211610,
+        5316605,
+        288605,
+        103670
+      ]
+    },
+    {
+      "id": "s45/64",
+      "kind": "shape",
+      "geometry": null,
+      "text": "",
+      "parent": "s45/43",
+      "bbox": [
+        5958457,
+        5340703,
+        190199,
+        77036
+      ],
+      "rotation": 2.84
+    },
+    {
+      "id": "s45/65",
+      "kind": "shape",
+      "geometry": null,
+      "text": "",
+      "parent": "s45/43",
+      "bbox": [
+        5726078,
+        5392018,
+        175426,
+        77035
+      ],
+      "rotation": 303.27
+    },
+    {
+      "id": "s45/66",
+      "kind": "shape",
+      "geometry": null,
+      "text": "",
+      "parent": "s45/43",
+      "bbox": [
+        6032728,
+        5732638,
+        142012,
+        201567
+      ],
+      "rotation": 346.75
+    },
+    {
+      "id": "s45/67",
+      "kind": "shape",
+      "geometry": null,
+      "text": "",
+      "parent": "s45/43",
+      "bbox": [
+        6165714,
+        5171524,
+        190199,
+        77036
+      ]
+    },
+    {
+      "id": "s45/68",
+      "kind": "shape",
+      "geometry": null,
+      "text": "",
+      "parent": "s45/43",
+      "bbox": [
+        5320228,
+        5461064,
+        190199,
+        77036
+      ],
+      "rotation": 350.96
+    },
+    {
+      "id": "s45/69",
+      "kind": "shape",
+      "geometry": "flowChartDecision",
+      "text": "",
+      "parent": "s45/43",
+      "bbox": [
+        5912283,
+        5486169,
+        212194,
+        113088
+      ],
+      "rotation": 354.73
+    },
+    {
+      "id": "s45/70",
+      "kind": "shape",
+      "geometry": "flowChartDecision",
+      "text": "",
+      "parent": "s45/43",
+      "bbox": [
+        6172010,
+        5551653,
+        156426,
+        86064
+      ],
+      "rotation": 354.73
+    },
+    {
+      "id": "s45/71",
+      "kind": "shape",
+      "geometry": "flowChartDecision",
+      "text": "",
+      "parent": "s45/43",
+      "bbox": [
+        6296832,
+        5627081,
+        236360,
+        124296
+      ],
+      "rotation": 354.73
+    },
+    {
+      "id": "s45/44",
+      "kind": "shape",
+      "geometry": null,
+      "text": "",
+      "parent": "s45/42",
+      "bbox": [
+        6241695,
+        4916030,
+        258520,
+        452410
+      ]
+    },
+    {
+      "id": "s45/73",
+      "kind": "shape",
+      "geometry": "rect",
+      "text": "ABR座標情報を付与することで、地図上に位置を示すことも可能になります",
+      "parent": null,
+      "bbox": [
+        7191224,
+        5230143,
+        1945360,
+        944233
+      ]
+    },
+    {
+      "id": "s45/74",
+      "kind": "shape",
+      "geometry": "rect",
+      "text": "(*)デジタル庁「アドレス・ベース・レジストリ・ジオコーダについて」https://www.digital.go.jp/assets/contents/node/basic_page/field_ref_resources/3d996df3-f87c-4439-b474-c0fbbf3ddad8/2366ce2e/20231228_policies_base_registry_outline_01.pdf",
+      "parent": null,
+      "bbox": [
+        342236,
+        6020925,
+        6663581,
+        641005
+      ]
+    }
+  ],
+  "edges": [
+    {
+      "id": "s45/18",
+      "kind": "connects",
+      "origin": "connector",
+      "arrow": "forward",
+      "label": null,
+      "from": {
+        "node": "s45/2",
+        "via": "snapped",
+        "point": [
+          3226210,
+          3458122
+        ],
+        "candidates": [
+          "s45/2"
+        ]
+      },
+      "to": {
+        "node": "s45/6",
+        "via": "snapped",
+        "point": [
+          4527051,
+          3462149
+        ],
+        "candidates": [
+          "s45/6",
+          "s45/39"
+        ]
+      }
+    },
+    {
+      "id": "s45/21",
+      "kind": "connects",
+      "origin": "connector",
+      "arrow": "forward",
+      "label": null,
+      "from": {
+        "node": "s45/6",
+        "via": "snapped",
+        "point": [
+          5308054,
+          3450377
+        ],
+        "candidates": [
+          "s45/6"
+        ]
+      },
+      "to": {
+        "node": "s45/4",
+        "via": "snapped",
+        "point": [
+          6137988,
+          3449249
+        ],
+        "candidates": [
+          "s45/4"
+        ]
+      }
+    },
+    {
+      "id": "s45/35",
+      "kind": "connects",
+      "origin": "connector",
+      "arrow": "forward",
+      "label": null,
+      "from": {
+        "node": "s45/39",
+        "via": "snapped",
+        "point": [
+          7632267,
+          3449249
+        ],
+        "candidates": [
+          "s45/39"
+        ]
+      },
+      "to": {
+        "node": "s45/23",
+        "via": "snapped",
+        "point": [
+          9775699,
+          3439417
+        ],
+        "candidates": [
+          "s45/23"
+        ]
+      }
+    },
+    {
+      "id": "s45/46",
+      "kind": "connects",
+      "origin": "connector",
+      "arrow": "none",
+      "label": null,
+      "from": {
+        "node": null,
+        "via": "unresolved",
+        "point": [
+          5100232,
+          5490867
+        ]
+      },
+      "to": {
+        "node": "s45/55",
+        "via": "snapped",
+        "point": [
+          5788266,
+          5324094
+        ],
+        "candidates": [
+          "s45/55",
+          "s45/47",
+          "s45/65"
+        ]
+      }
+    },
+    {
+      "id": "s45/48",
+      "kind": "connects",
+      "origin": "connector",
+      "arrow": "none",
+      "label": null,
+      "from": {
+        "node": "s45/47",
+        "via": "attached",
+        "point": [
+          5783834,
+          5323734
+        ]
+      },
+      "to": {
+        "node": null,
+        "via": "unresolved",
+        "point": [
+          5868738,
+          5123603
+        ]
+      }
+    },
+    {
+      "id": "s45/49",
+      "kind": "connects",
+      "origin": "connector",
+      "arrow": "none",
+      "label": null,
+      "from": {
+        "node": "s45/45",
+        "via": "snapped",
+        "point": [
+          5624911,
+          5745052
+        ],
+        "candidates": [
+          "s45/45"
+        ]
+      },
+      "to": {
+        "node": "s45/47",
+        "via": "attached",
+        "point": [
+          5691129,
+          5507155
+        ]
+      }
+    },
+    {
+      "id": "s45/50",
+      "kind": "connects",
+      "origin": "connector",
+      "arrow": "none",
+      "label": null,
+      "from": {
+        "node": "s45/47",
+        "via": "attached",
+        "point": [
+          6159668,
+          5299648
+        ]
+      },
+      "to": {
+        "node": null,
+        "via": "unresolved",
+        "point": [
+          6688651,
+          5259824
+        ]
+      }
+    },
+    {
+      "id": "s45/51",
+      "kind": "connects",
+      "origin": "connector",
+      "arrow": "none",
+      "label": null,
+      "from": {
+        "node": "s45/45",
+        "via": "snapped",
+        "point": [
+          6424160,
+          5280458
+        ],
+        "candidates": [
+          "s45/45",
+          "s45/63",
+          "s45/67"
+        ]
+      },
+      "to": {
+        "node": "s45/45",
+        "via": "snapped",
+        "point": [
+          6451636,
+          5143108
+        ],
+        "candidates": [
+          "s45/45"
+        ]
+      }
+    },
+    {
+      "id": "s45/52",
+      "kind": "connects",
+      "origin": "connector",
+      "arrow": "none",
+      "label": null,
+      "from": {
+        "node": "s45/47",
+        "via": "attached",
+        "point": [
+          6227318,
+          5506228
+        ]
+      },
+      "to": {
+        "node": "s45/62",
+        "via": "snapped",
+        "point": [
+          6706037,
+          5715317
+        ],
+        "candidates": [
+          "s45/62"
+        ]
+      }
+    },
+    {
+      "id": "s45/53",
+      "kind": "connects",
+      "origin": "connector",
+      "arrow": "none",
+      "label": null,
+      "from": {
+        "node": "s45/47",
+        "via": "attached",
+        "point": [
+          6065300,
+          5654319
+        ]
+      },
+      "to": {
+        "node": "s45/66",
+        "via": "snapped",
+        "point": [
+          6250223,
+          5929131
+        ],
+        "candidates": [
+          "s45/66"
+        ]
+      }
+    },
+    {
+      "id": "s45/54",
+      "kind": "connects",
+      "origin": "connector",
+      "arrow": "none",
+      "label": null,
+      "from": {
+        "node": "s45/45",
+        "via": "attached",
+        "point": [
+          5095800,
+          5490507
+        ]
+      },
+      "to": {
+        "node": "s45/55",
+        "via": "attached",
+        "point": [
+          5783834,
+          5324455
+        ]
+      }
+    },
+    {
+      "id": "s45/56",
+      "kind": "connects",
+      "origin": "connector",
+      "arrow": "none",
+      "label": null,
+      "from": {
+        "node": "s45/55",
+        "via": "attached",
+        "point": [
+          5783834,
+          5324455
+        ]
+      },
+      "to": {
+        "node": null,
+        "via": "unresolved",
+        "point": [
+          5868738,
+          5124324
+        ]
+      }
+    },
+    {
+      "id": "s45/57",
+      "kind": "connects",
+      "origin": "connector",
+      "arrow": "none",
+      "label": null,
+      "from": {
+        "node": "s45/45",
+        "via": "snapped",
+        "point": [
+          5624911,
+          5745773
+        ],
+        "candidates": [
+          "s45/45"
+        ]
+      },
+      "to": {
+        "node": "s45/55",
+        "via": "attached",
+        "point": [
+          5691129,
+          5507875
+        ]
+      }
+    },
+    {
+      "id": "s45/58",
+      "kind": "connects",
+      "origin": "connector",
+      "arrow": "none",
+      "label": null,
+      "from": {
+        "node": "s45/55",
+        "via": "attached",
+        "point": [
+          6159668,
+          5300369
+        ]
+      },
+      "to": {
+        "node": null,
+        "via": "unresolved",
+        "point": [
+          6688651,
+          5258573
+        ]
+      }
+    },
+    {
+      "id": "s45/59",
+      "kind": "connects",
+      "origin": "connector",
+      "arrow": "none",
+      "label": null,
+      "from": {
+        "node": "s45/45",
+        "via": "snapped",
+        "point": [
+          6424160,
+          5280458
+        ],
+        "candidates": [
+          "s45/45",
+          "s45/63",
+          "s45/67"
+        ]
+      },
+      "to": {
+        "node": "s45/45",
+        "via": "snapped",
+        "point": [
+          6451636,
+          5143111
+        ],
+        "candidates": [
+          "s45/45"
+        ]
+      }
+    },
+    {
+      "id": "s45/60",
+      "kind": "connects",
+      "origin": "connector",
+      "arrow": "none",
+      "label": null,
+      "from": {
+        "node": "s45/55",
+        "via": "attached",
+        "point": [
+          6227318,
+          5506949
+        ]
+      },
+      "to": {
+        "node": "s45/62",
+        "via": "snapped",
+        "point": [
+          6706037,
+          5715730
+        ],
+        "candidates": [
+          "s45/62"
+        ]
+      }
+    },
+    {
+      "id": "s45/61",
+      "kind": "connects",
+      "origin": "connector",
+      "arrow": "none",
+      "label": null,
+      "from": {
+        "node": "s45/47",
+        "via": "attached",
+        "point": [
+          6065300,
+          5654319
+        ]
+      },
+      "to": {
+        "node": "s45/66",
+        "via": "snapped",
+        "point": [
+          6250223,
+          5930117
+        ],
+        "candidates": [
+          "s45/66"
+        ]
+      }
+    },
+    {
+      "id": "s45/72",
+      "kind": "connects",
+      "origin": "connector",
+      "arrow": "forward",
+      "label": null,
+      "from": {
+        "node": "s45/41",
+        "via": "snapped",
+        "point": [
+          9289529,
+          5168330
+        ],
+        "candidates": [
+          "s45/41",
+          "s45/37"
+        ]
+      },
+      "to": {
+        "node": "s45/44",
+        "via": "snapped",
+        "point": [
+          6576196,
+          5052714
+        ],
+        "candidates": [
+          "s45/44"
+        ]
+      }
+    }
+  ],
+  "warnings": []
+}

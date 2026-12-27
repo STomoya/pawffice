@@ -7,4 +7,4 @@
 - **Changes:** none
 - **SHA-256:** `a31c742013b5e395b6ed684434e71bda374df606f1ce9fbeeee99af8edbe88bc`
 
-The `seed_*` files in `fuzz/corpus/` are partly made from this deck too.
+The `seed_*` files in `fuzz/corpus/` are partly made from this deck too, and the snapshots in `crates/pawffice_pptx/tests/snapshots/` contain its text.

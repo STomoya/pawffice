@@ -1,0 +1,929 @@
+---
+source: crates/pawffice_pptx/tests/sample_deck.rs
+expression: page
+---
+{
+  "kind": "slide",
+  "index": 11,
+  "hidden": false,
+  "title": "2.2 相互運用性とは",
+  "nodes": [
+    {
+      "id": "s11/125",
+      "kind": "shape",
+      "geometry": "rect",
+      "text": "\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n利用方法が標準化され広く利用されているインタフェース",
+      "parent": null,
+      "bbox": [
+        7437160,
+        3031093,
+        4357150,
+        3054021
+      ]
+    },
+    {
+      "id": "s11/124",
+      "kind": "shape",
+      "geometry": "rect",
+      "text": "\n\n\n\n\nハブシステムの規則に則ったインターフェース",
+      "parent": null,
+      "bbox": [
+        3855236,
+        3049539,
+        3488772,
+        3054021
+      ]
+    },
+    {
+      "id": "s11/123",
+      "kind": "shape",
+      "geometry": "rect",
+      "text": "フォーマットやコードを変換する独自インターフェースでシステム間を接続",
+      "parent": null,
+      "bbox": [
+        263355,
+        3045121,
+        3488772,
+        3054022
+      ]
+    },
+    {
+      "id": "s11/3",
+      "kind": "shape",
+      "geometry": null,
+      "text": "11",
+      "parent": null,
+      "bbox": [
+        11472333,
+        6545263,
+        651934,
+        304800
+      ]
+    },
+    {
+      "id": "s11/4",
+      "kind": "shape",
+      "geometry": "rect",
+      "text": "2.2 相互運用性とは",
+      "parent": null,
+      "bbox": [
+        142558,
+        208738,
+        11498058,
+        547842
+      ]
+    },
+    {
+      "id": "s11/5",
+      "kind": "shape",
+      "geometry": "rect",
+      "text": "相互運用性とは、2つ以上のシステムあるいはサービスの間で共通の仕様やデータ形式などに対応することで情報交換（データ連携）ができ、交換された情報を想定したとおりに使用（運用）できることです。\n相互運用性を高めるためには、データ連携を行うシステムそれぞれが標準化され参照可能なデータモデルを使用するといった取組が重要です。\n※相互運用性は、システム間でどのように連携するかによって、高くもなり、低くもなります。\n",
+      "parent": null,
+      "bbox": [
+        47328,
+        836712,
+        11953328,
+        1926443
+      ]
+    },
+    {
+      "id": "s11/11",
+      "kind": "shape",
+      "geometry": "can",
+      "text": "独自\nデータ",
+      "parent": null,
+      "bbox": [
+        1721888,
+        3457552,
+        659404,
+        454054
+      ]
+    },
+    {
+      "id": "s11/12",
+      "kind": "shape",
+      "geometry": "can",
+      "text": "独自\nデータ",
+      "parent": null,
+      "bbox": [
+        609400,
+        4199730,
+        659404,
+        454054
+      ]
+    },
+    {
+      "id": "s11/13",
+      "kind": "shape",
+      "geometry": "can",
+      "text": "参照可能な定義に紐づけられたデータ",
+      "parent": null,
+      "bbox": [
+        9380979,
+        4777178,
+        1077447,
+        666268
+      ]
+    },
+    {
+      "id": "s11/16",
+      "kind": "shape",
+      "geometry": "can",
+      "text": "独自\nデータ",
+      "parent": null,
+      "bbox": [
+        2761184,
+        4158891,
+        659404,
+        454054
+      ]
+    },
+    {
+      "id": "s11/17",
+      "kind": "shape",
+      "geometry": "can",
+      "text": "独自\nデータ",
+      "parent": null,
+      "bbox": [
+        1732575,
+        4923026,
+        659404,
+        454054
+      ]
+    },
+    {
+      "id": "s11/57",
+      "kind": "shape",
+      "geometry": "can",
+      "text": "参照可能な定義に紐づけられたデータ",
+      "parent": null,
+      "bbox": [
+        10481756,
+        4059649,
+        1077447,
+        666268
+      ]
+    },
+    {
+      "id": "s11/58",
+      "kind": "shape",
+      "geometry": "can",
+      "text": "参照可能な定義に紐づけられたデータ",
+      "parent": null,
+      "bbox": [
+        7707520,
+        4050778,
+        1077447,
+        666268
+      ]
+    },
+    {
+      "id": "s11/59",
+      "kind": "shape",
+      "geometry": "can",
+      "text": "参照可能な定義に紐づけられたデータ",
+      "parent": null,
+      "bbox": [
+        9065948,
+        3429773,
+        1077447,
+        666268
+      ]
+    },
+    {
+      "id": "s11/68",
+      "kind": "shape",
+      "geometry": "can",
+      "text": "独自\nデータ",
+      "parent": null,
+      "bbox": [
+        5283451,
+        3434191,
+        659404,
+        454054
+      ]
+    },
+    {
+      "id": "s11/69",
+      "kind": "shape",
+      "geometry": "can",
+      "text": "独自\nデータ",
+      "parent": null,
+      "bbox": [
+        4089209,
+        4175473,
+        659404,
+        454054
+      ]
+    },
+    {
+      "id": "s11/70",
+      "kind": "shape",
+      "geometry": "can",
+      "text": "独自\nデータ",
+      "parent": null,
+      "bbox": [
+        6433931,
+        4176047,
+        659404,
+        454054
+      ]
+    },
+    {
+      "id": "s11/71",
+      "kind": "shape",
+      "geometry": "can",
+      "text": "独自\nデータ",
+      "parent": null,
+      "bbox": [
+        5976843,
+        4864372,
+        659404,
+        454054
+      ]
+    },
+    {
+      "id": "s11/74",
+      "kind": "group",
+      "geometry": null,
+      "text": "",
+      "parent": null,
+      "bbox": [
+        4978566,
+        4151957,
+        1281875,
+        501086
+      ]
+    },
+    {
+      "id": "s11/72",
+      "kind": "shape",
+      "geometry": "ellipse",
+      "text": "",
+      "parent": "s11/74",
+      "bbox": [
+        5016972,
+        4151957,
+        1162187,
+        501086
+      ],
+      "label": {
+        "text": "ハブシステム",
+        "node": "s11/73",
+        "via": "overlap"
+      }
+    },
+    {
+      "id": "s11/73",
+      "kind": "shape",
+      "geometry": "flowChartProcess",
+      "text": "ハブシステム",
+      "parent": "s11/74",
+      "bbox": [
+        4978566,
+        4166606,
+        1281875,
+        479764
+      ]
+    },
+    {
+      "id": "s11/130",
+      "kind": "shape",
+      "geometry": "leftRightArrow",
+      "text": "低　　　　　　　　　　　　　　　　　　　　　　　　　相互運用性　　　　　　　　　　　　　　　　　　　　　　高　　　　　　　　　　　　　　　　　　　　　",
+      "parent": null,
+      "bbox": [
+        462342,
+        6039948,
+        10916859,
+        502293
+      ]
+    },
+    {
+      "id": "s11/131",
+      "kind": "shape",
+      "geometry": "flowChartMultidocument",
+      "text": "データの表す意味\nデータの表現形式　\n　等",
+      "parent": null,
+      "bbox": [
+        7595384,
+        3291886,
+        1384068,
+        623940
+      ]
+    },
+    {
+      "id": "s11/145",
+      "kind": "shape",
+      "geometry": "rect",
+      "text": "参照",
+      "parent": null,
+      "bbox": [
+        8741739,
+        4034629,
+        437890,
+        261818
+      ]
+    },
+    {
+      "id": "s11/147",
+      "kind": "shape",
+      "geometry": "rect",
+      "text": "標準化され参照可能な定義",
+      "parent": null,
+      "bbox": [
+        7526756,
+        3026301,
+        1800199,
+        261818
+      ]
+    },
+    {
+      "id": "s11/152",
+      "kind": "shape",
+      "geometry": "wedgeRectCallout",
+      "text": "GIFが目指す姿\nプラットフォームと組合せることでデータ連携を容易に実現",
+      "parent": null,
+      "bbox": [
+        10261976,
+        3018167,
+        1731321,
+        848294
+      ]
+    },
+    {
+      "id": "s11/155",
+      "kind": "shape",
+      "geometry": "rect",
+      "text": "※上図は、「データの相互運用性向上のためのガイド（本編）」(IPA)の図を基に作成　https://www.ipa.go.jp/digital/data/ug65p90000001lp7-att/000089404.pdf",
+      "parent": null,
+      "bbox": [
+        421106,
+        6576881,
+        11308552,
+        304800
+      ]
+    },
+    {
+      "id": "s11/9",
+      "kind": "shape",
+      "geometry": "flowChartProcess",
+      "text": "プラットフォーム\n(カタログ、コネクタ等のデータ連携をしやすくする仕組み)",
+      "parent": null,
+      "bbox": [
+        7673336,
+        4781067,
+        1523934,
+        801472
+      ]
+    },
+    {
+      "id": "s11/2",
+      "kind": "shape",
+      "geometry": "wedgeRectCallout",
+      "text": "連携するシステムごとに連携方式の取決め、データ変換が必要",
+      "parent": null,
+      "bbox": [
+        267922,
+        3055419,
+        1367469,
+        697705
+      ]
+    },
+    {
+      "id": "s11/6",
+      "kind": "shape",
+      "geometry": "wedgeRectCallout",
+      "text": "ハブシステムの規約、インターフェースに即したデータ変換が必要",
+      "parent": null,
+      "bbox": [
+        3854403,
+        3058804,
+        1343350,
+        694790
+      ]
+    },
+    {
+      "id": "s11/7",
+      "kind": "shape",
+      "geometry": "ellipse",
+      "text": "",
+      "parent": null,
+      "bbox": [
+        8940800,
+        4211320,
+        1397000,
+        365760
+      ],
+      "label": {
+        "text": "プラットフォーム",
+        "node": "s11/14",
+        "via": "overlap"
+      }
+    },
+    {
+      "id": "s11/14",
+      "kind": "shape",
+      "geometry": "flowChartProcess",
+      "text": "プラットフォーム",
+      "parent": null,
+      "bbox": [
+        9037486,
+        4141206,
+        1281875,
+        479764
+      ]
+    },
+    {
+      "id": "s11/15",
+      "kind": "shape",
+      "geometry": "flowChartProcess",
+      "text": "ハブシステム\n(各種データに用いられる多様な文字情報やフォーマットの変換等の処理を行うシステム)",
+      "parent": null,
+      "bbox": [
+        3900394,
+        4777177,
+        1775768,
+        847545
+      ]
+    }
+  ],
+  "edges": [
+    {
+      "id": "s11/19",
+      "kind": "connects",
+      "origin": "connector",
+      "arrow": "both",
+      "label": null,
+      "from": {
+        "node": "s11/11",
+        "via": "snapped",
+        "point": [
+          1899190,
+          3969954
+        ],
+        "candidates": [
+          "s11/11"
+        ]
+      },
+      "to": {
+        "node": "s11/12",
+        "via": "snapped",
+        "point": [
+          1319057,
+          4385918
+        ],
+        "candidates": [
+          "s11/12"
+        ]
+      }
+    },
+    {
+      "id": "s11/22",
+      "kind": "connects",
+      "origin": "connector",
+      "arrow": "both",
+      "label": null,
+      "from": {
+        "node": "s11/11",
+        "via": "snapped",
+        "point": [
+          2179845,
+          3969954
+        ],
+        "candidates": [
+          "s11/11"
+        ]
+      },
+      "to": {
+        "node": "s11/16",
+        "via": "snapped",
+        "point": [
+          2681976,
+          4337950
+        ],
+        "candidates": [
+          "s11/16"
+        ]
+      }
+    },
+    {
+      "id": "s11/25",
+      "kind": "connects",
+      "origin": "connector",
+      "arrow": "both",
+      "label": null,
+      "from": {
+        "node": "s11/12",
+        "via": "snapped",
+        "point": [
+          1319057,
+          4443263
+        ],
+        "candidates": [
+          "s11/12"
+        ]
+      },
+      "to": {
+        "node": "s11/17",
+        "via": "snapped",
+        "point": [
+          1911897,
+          4848518
+        ],
+        "candidates": [
+          "s11/17"
+        ]
+      }
+    },
+    {
+      "id": "s11/28",
+      "kind": "connects",
+      "origin": "connector",
+      "arrow": "both",
+      "label": null,
+      "from": {
+        "node": "s11/16",
+        "via": "snapped",
+        "point": [
+          2689341,
+          4495718
+        ],
+        "candidates": [
+          "s11/16"
+        ]
+      },
+      "to": {
+        "node": "s11/17",
+        "via": "snapped",
+        "point": [
+          2152096,
+          4865257
+        ],
+        "candidates": [
+          "s11/17"
+        ]
+      }
+    },
+    {
+      "id": "s11/32",
+      "kind": "connects",
+      "origin": "connector",
+      "arrow": "both",
+      "label": null,
+      "from": {
+        "node": null,
+        "via": "unresolved",
+        "point": [
+          2051590,
+          4008682
+        ]
+      },
+      "to": {
+        "node": null,
+        "via": "unresolved",
+        "point": [
+          2051590,
+          4824418
+        ]
+      }
+    },
+    {
+      "id": "s11/36",
+      "kind": "connects",
+      "origin": "connector",
+      "arrow": "both",
+      "label": null,
+      "from": {
+        "node": null,
+        "via": "unresolved",
+        "point": [
+          1413840,
+          4412458
+        ]
+      },
+      "to": {
+        "node": "s11/16",
+        "via": "snapped",
+        "point": [
+          2681976,
+          4407229
+        ],
+        "candidates": [
+          "s11/16"
+        ]
+      }
+    },
+    {
+      "id": "s11/75",
+      "kind": "connects",
+      "origin": "connector",
+      "arrow": "both",
+      "label": null,
+      "from": {
+        "node": "s11/72",
+        "via": "attached",
+        "point": [
+          5619504,
+          4646370
+        ]
+      },
+      "to": {
+        "node": "s11/71",
+        "via": "attached",
+        "point": [
+          6306545,
+          4864372
+        ]
+      }
+    },
+    {
+      "id": "s11/81",
+      "kind": "connects",
+      "origin": "connector",
+      "arrow": "both",
+      "label": null,
+      "from": {
+        "node": "s11/68",
+        "via": "attached",
+        "point": [
+          5613153,
+          3888245
+        ]
+      },
+      "to": {
+        "node": "s11/72",
+        "via": "attached",
+        "point": [
+          5619504,
+          4166606
+        ]
+      }
+    },
+    {
+      "id": "s11/85",
+      "kind": "connects",
+      "origin": "connector",
+      "arrow": "both",
+      "label": null,
+      "from": {
+        "node": "s11/69",
+        "via": "attached",
+        "point": [
+          4748613,
+          4402500
+        ]
+      },
+      "to": {
+        "node": "s11/72",
+        "via": "attached",
+        "point": [
+          5016972,
+          4402500
+        ]
+      }
+    },
+    {
+      "id": "s11/89",
+      "kind": "connects",
+      "origin": "connector",
+      "arrow": "both",
+      "label": null,
+      "from": {
+        "node": "s11/72",
+        "via": "attached",
+        "point": [
+          6179159,
+          4402500
+        ]
+      },
+      "to": {
+        "node": "s11/70",
+        "via": "attached",
+        "point": [
+          6433931,
+          4403074
+        ]
+      }
+    },
+    {
+      "id": "s11/133",
+      "kind": "connects",
+      "origin": "connector",
+      "arrow": "forward",
+      "label": null,
+      "from": {
+        "node": "s11/131",
+        "via": "snapped",
+        "point": [
+          8340922,
+          3883827
+        ],
+        "candidates": [
+          "s11/131"
+        ]
+      },
+      "to": {
+        "node": "s11/59",
+        "via": "snapped",
+        "point": [
+          9073560,
+          3906523
+        ],
+        "candidates": [
+          "s11/59"
+        ]
+      }
+    },
+    {
+      "id": "s11/135",
+      "kind": "connects",
+      "origin": "connector",
+      "arrow": "forward",
+      "label": null,
+      "from": {
+        "node": "s11/131",
+        "via": "snapped",
+        "point": [
+          8340922,
+          3883827
+        ],
+        "candidates": [
+          "s11/131"
+        ]
+      },
+      "to": {
+        "node": "s11/58",
+        "via": "attached",
+        "point": [
+          8246244,
+          4050778
+        ]
+      }
+    },
+    {
+      "id": "s11/10",
+      "kind": "connects",
+      "origin": "connector",
+      "arrow": "forward",
+      "label": null,
+      "from": {
+        "node": "s11/9",
+        "via": "snapped",
+        "point": [
+          8808579,
+          4777178
+        ],
+        "candidates": [
+          "s11/9",
+          "s11/58"
+        ]
+      },
+      "to": {
+        "node": "s11/7",
+        "via": "snapped",
+        "point": [
+          9326955,
+          4577080
+        ],
+        "candidates": [
+          "s11/7"
+        ]
+      }
+    },
+    {
+      "id": "s11/93",
+      "kind": "connects",
+      "origin": "connector",
+      "arrow": "both",
+      "label": null,
+      "from": {
+        "node": "s11/58",
+        "via": "attached",
+        "point": [
+          8784967,
+          4383912
+        ]
+      },
+      "to": {
+        "node": "s11/7",
+        "via": "snapped",
+        "point": [
+          9561268,
+          4392783
+        ],
+        "candidates": [
+          "s11/7"
+        ]
+      }
+    },
+    {
+      "id": "s11/100",
+      "kind": "connects",
+      "origin": "connector",
+      "arrow": "both",
+      "label": null,
+      "from": {
+        "node": "s11/7",
+        "via": "snapped",
+        "point": [
+          9660703,
+          4392783
+        ],
+        "candidates": [
+          "s11/7"
+        ]
+      },
+      "to": {
+        "node": "s11/57",
+        "via": "attached",
+        "point": [
+          10481756,
+          4392783
+        ]
+      }
+    },
+    {
+      "id": "s11/111",
+      "kind": "connects",
+      "origin": "connector",
+      "arrow": "both",
+      "label": null,
+      "from": {
+        "node": "s11/59",
+        "via": "attached",
+        "point": [
+          9604672,
+          4096041
+        ]
+      },
+      "to": {
+        "node": "s11/7",
+        "via": "snapped",
+        "point": [
+          9607993,
+          4391029
+        ],
+        "candidates": [
+          "s11/7"
+        ]
+      }
+    },
+    {
+      "id": "s11/129",
+      "kind": "connects",
+      "origin": "connector",
+      "arrow": "both",
+      "label": null,
+      "from": {
+        "node": "s11/7",
+        "via": "snapped",
+        "point": [
+          9581341,
+          4423496
+        ],
+        "candidates": [
+          "s11/7"
+        ]
+      },
+      "to": {
+        "node": "s11/13",
+        "via": "attached",
+        "point": [
+          9919703,
+          4777178
+        ]
+      }
+    },
+    {
+      "id": "s11/18",
+      "kind": "connects",
+      "origin": "connector",
+      "arrow": "forward",
+      "label": null,
+      "from": {
+        "node": "s11/15",
+        "via": "snapped",
+        "point": [
+          5035637,
+          4773289
+        ],
+        "candidates": [
+          "s11/15"
+        ]
+      },
+      "to": {
+        "node": "s11/72",
+        "via": "snapped",
+        "point": [
+          5283451,
+          4627874
+        ],
+        "candidates": [
+          "s11/72"
+        ]
+      }
+    }
+  ],
+  "warnings": []
+}

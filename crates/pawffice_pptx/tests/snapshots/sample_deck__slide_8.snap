@@ -1,0 +1,552 @@
+---
+source: crates/pawffice_pptx/tests/sample_deck.rs
+expression: page
+---
+{
+  "kind": "slide",
+  "index": 8,
+  "hidden": false,
+  "title": "1.3 GIFの世界観におけるデータ設計・サービス設計",
+  "nodes": [
+    {
+      "id": "s8/3",
+      "kind": "shape",
+      "geometry": null,
+      "text": "8",
+      "parent": null,
+      "bbox": [
+        11472333,
+        6545263,
+        651934,
+        304800
+      ]
+    },
+    {
+      "id": "s8/5",
+      "kind": "shape",
+      "geometry": "rect",
+      "text": "1.3 GIFの世界観におけるデータ設計・サービス設計",
+      "parent": null,
+      "bbox": [
+        142558,
+        208738,
+        11498058,
+        547842
+      ]
+    },
+    {
+      "id": "s8/2",
+      "kind": "shape",
+      "geometry": "rect",
+      "text": "",
+      "parent": null,
+      "bbox": [
+        164671,
+        1762984,
+        3459147,
+        4691905
+      ]
+    },
+    {
+      "id": "s8/7",
+      "kind": "shape",
+      "geometry": "rect",
+      "text": "",
+      "parent": null,
+      "bbox": [
+        3791744,
+        1772816,
+        8356387,
+        4691905
+      ]
+    },
+    {
+      "id": "s8/8",
+      "kind": "shape",
+      "geometry": "rect",
+      "text": "8",
+      "parent": null,
+      "bbox": [
+        8988620,
+        5975599,
+        2743200,
+        365125
+      ]
+    },
+    {
+      "id": "s8/9",
+      "kind": "shape",
+      "geometry": "rect",
+      "text": "",
+      "parent": null,
+      "bbox": [
+        8988620,
+        2304336,
+        3110351,
+        4133674
+      ]
+    },
+    {
+      "id": "s8/10",
+      "kind": "shape",
+      "geometry": "rect",
+      "text": "",
+      "parent": null,
+      "bbox": [
+        5616767,
+        2337050,
+        3289544,
+        4089757
+      ]
+    },
+    {
+      "id": "s8/34",
+      "kind": "shape",
+      "geometry": "rect",
+      "text": "データ設計やサービス設計がしやすくなり、利用者に高度なサービスを提供しやすくなります。",
+      "parent": null,
+      "bbox": [
+        47328,
+        836712,
+        11953328,
+        893121
+      ]
+    },
+    {
+      "id": "s8/35",
+      "kind": "shape",
+      "geometry": "roundRect",
+      "text": "データの\nひな形\n（参照モデル）",
+      "parent": null,
+      "bbox": [
+        3925769,
+        2373561,
+        1332700,
+        1095721
+      ]
+    },
+    {
+      "id": "s8/36",
+      "kind": "shape",
+      "geometry": "roundRect",
+      "text": "自分の\nデータモデル",
+      "parent": null,
+      "bbox": [
+        6609504,
+        2601074,
+        1715766,
+        646332
+      ]
+    },
+    {
+      "id": "s8/37",
+      "kind": "shape",
+      "geometry": "rect",
+      "text": "・ひな形を使って簡単に設計できる\n・目的に合わせて柔軟に設計できる",
+      "parent": null,
+      "bbox": [
+        5520144,
+        5860282,
+        3518584,
+        584775
+      ]
+    },
+    {
+      "id": "s8/38",
+      "kind": "shape",
+      "geometry": "roundRect",
+      "text": "GIF準拠のデータを活用したサービス",
+      "parent": null,
+      "bbox": [
+        9242765,
+        2601075,
+        2249055,
+        646332
+      ]
+    },
+    {
+      "id": "s8/39",
+      "kind": "shape",
+      "geometry": "rect",
+      "text": "データ保有者、サービス提供者",
+      "parent": null,
+      "bbox": [
+        7330568,
+        1888083,
+        3416320,
+        369332
+      ]
+    },
+    {
+      "id": "s8/40",
+      "kind": "shape",
+      "geometry": "roundRect",
+      "text": "GIF準拠のデータを活用したサービス",
+      "parent": null,
+      "bbox": [
+        9242764,
+        3897462,
+        2249055,
+        646332
+      ]
+    },
+    {
+      "id": "s8/41",
+      "kind": "shape",
+      "geometry": "roundRect",
+      "text": "GIF準拠のデータを活用したサービス",
+      "parent": null,
+      "bbox": [
+        9242764,
+        5167378,
+        2249055,
+        646332
+      ]
+    },
+    {
+      "id": "s8/43",
+      "kind": "shape",
+      "geometry": "rect",
+      "text": "・サービス連携\n　しやすい",
+      "parent": null,
+      "bbox": [
+        10270760,
+        3286949,
+        1620957,
+        584775
+      ]
+    },
+    {
+      "id": "s8/44",
+      "kind": "shape",
+      "geometry": "rect",
+      "text": "・サービス間の\n　乗換がしやすい",
+      "parent": null,
+      "bbox": [
+        10270760,
+        4585341,
+        1826141,
+        584775
+      ]
+    },
+    {
+      "id": "s8/49",
+      "kind": "shape",
+      "geometry": "roundRect",
+      "text": "自分の\nデータモデル",
+      "parent": null,
+      "bbox": [
+        6603769,
+        3897466,
+        1715766,
+        646332
+      ]
+    },
+    {
+      "id": "s8/50",
+      "kind": "shape",
+      "geometry": "roundRect",
+      "text": "自分の\nデータモデル",
+      "parent": null,
+      "bbox": [
+        6620307,
+        5166361,
+        1715766,
+        646332
+      ]
+    },
+    {
+      "id": "s8/51",
+      "kind": "shape",
+      "geometry": "rect",
+      "text": "部分利用\n拡張",
+      "parent": null,
+      "bbox": [
+        5625831,
+        2366962,
+        1005403,
+        584775
+      ]
+    },
+    {
+      "id": "s8/52",
+      "kind": "shape",
+      "geometry": "rect",
+      "text": "・新しいサービスが参入しやすい\n・様々なサービスと連携しやすい",
+      "parent": null,
+      "bbox": [
+        8885699,
+        5884239,
+        3262432,
+        584775
+      ]
+    },
+    {
+      "id": "s8/57",
+      "kind": "shape",
+      "geometry": "rect",
+      "text": "設計のよりどころになるデータのひな形がなく、設計にコストがかかる上、連携先の数だけ調整が発生",
+      "parent": null,
+      "bbox": [
+        195092,
+        2147770,
+        3409062,
+        1200329
+      ]
+    },
+    {
+      "id": "s8/58",
+      "kind": "shape",
+      "geometry": "rect",
+      "text": "現状では",
+      "parent": null,
+      "bbox": [
+        164671,
+        1772816,
+        1858586,
+        345427
+      ]
+    },
+    {
+      "id": "s8/59",
+      "kind": "shape",
+      "geometry": "rect",
+      "text": "GIFでは",
+      "parent": null,
+      "bbox": [
+        3791744,
+        1762288,
+        1668002,
+        345427
+      ]
+    },
+    {
+      "id": "s8/60",
+      "kind": "picture",
+      "geometry": "rect",
+      "text": "",
+      "parent": null,
+      "bbox": [
+        3762843,
+        4989758,
+        1421178,
+        1465131
+      ],
+      "image_hash": "198af9639886ed71e64a24b7e1ba874bf767c4e54005cc0e3964ef743c62fb2e"
+    },
+    {
+      "id": "s8/61",
+      "kind": "picture",
+      "geometry": "rect",
+      "text": "",
+      "parent": null,
+      "bbox": [
+        125343,
+        4933310,
+        1297146,
+        1521579
+      ],
+      "image_hash": "e503790e7b0c37e9f7e63715875a1e38d01c1a6d5ad7257e51c7b72cf440b7e3"
+    },
+    {
+      "id": "s8/63",
+      "kind": "smartart",
+      "geometry": null,
+      "text": "",
+      "parent": null,
+      "bbox": [
+        951746,
+        3925001,
+        2816623,
+        2345037
+      ]
+    }
+  ],
+  "edges": [
+    {
+      "id": "s8/42",
+      "kind": "connects",
+      "origin": "connector",
+      "arrow": "both",
+      "label": null,
+      "from": {
+        "node": "s8/38",
+        "via": "attached",
+        "point": [
+          10367293,
+          3247407
+        ]
+      },
+      "to": {
+        "node": "s8/40",
+        "via": "attached",
+        "point": [
+          10367292,
+          3897462
+        ]
+      }
+    },
+    {
+      "id": "s8/45",
+      "kind": "connects",
+      "origin": "connector",
+      "arrow": "forward",
+      "label": null,
+      "from": {
+        "node": "s8/40",
+        "via": "attached",
+        "point": [
+          10367292,
+          4543794
+        ]
+      },
+      "to": {
+        "node": "s8/41",
+        "via": "attached",
+        "point": [
+          10367292,
+          5167378
+        ]
+      }
+    },
+    {
+      "id": "s8/46",
+      "kind": "connects",
+      "origin": "connector",
+      "arrow": "forward",
+      "label": null,
+      "from": {
+        "node": "s8/35",
+        "via": "attached",
+        "point": [
+          5258469,
+          2921422
+        ]
+      },
+      "to": {
+        "node": "s8/36",
+        "via": "attached",
+        "point": [
+          6609504,
+          2924240
+        ]
+      }
+    },
+    {
+      "id": "s8/47",
+      "kind": "connects",
+      "origin": "connector",
+      "arrow": "forward",
+      "label": null,
+      "from": {
+        "node": "s8/35",
+        "via": "attached",
+        "point": [
+          5258469,
+          2921422
+        ]
+      },
+      "to": {
+        "node": "s8/49",
+        "via": "attached",
+        "point": [
+          6603769,
+          4220632
+        ]
+      }
+    },
+    {
+      "id": "s8/48",
+      "kind": "connects",
+      "origin": "connector",
+      "arrow": "forward",
+      "label": null,
+      "from": {
+        "node": "s8/35",
+        "via": "attached",
+        "point": [
+          5258469,
+          2921422
+        ]
+      },
+      "to": {
+        "node": "s8/50",
+        "via": "attached",
+        "point": [
+          6620307,
+          5489527
+        ]
+      }
+    },
+    {
+      "id": "s8/53",
+      "kind": "connects",
+      "origin": "connector",
+      "arrow": "forward",
+      "label": null,
+      "from": {
+        "node": "s8/36",
+        "via": "attached",
+        "point": [
+          8325270,
+          2924240
+        ]
+      },
+      "to": {
+        "node": "s8/38",
+        "via": "attached",
+        "point": [
+          9242765,
+          2924241
+        ]
+      }
+    },
+    {
+      "id": "s8/54",
+      "kind": "connects",
+      "origin": "connector",
+      "arrow": "forward",
+      "label": null,
+      "from": {
+        "node": "s8/49",
+        "via": "attached",
+        "point": [
+          8319535,
+          4220632
+        ]
+      },
+      "to": {
+        "node": "s8/40",
+        "via": "attached",
+        "point": [
+          9242764,
+          4220628
+        ]
+      }
+    },
+    {
+      "id": "s8/55",
+      "kind": "connects",
+      "origin": "connector",
+      "arrow": "forward",
+      "label": null,
+      "from": {
+        "node": "s8/50",
+        "via": "attached",
+        "point": [
+          8336073,
+          5489527
+        ]
+      },
+      "to": {
+        "node": "s8/41",
+        "via": "attached",
+        "point": [
+          9242764,
+          5490544
+        ]
+      }
+    }
+  ],
+  "warnings": []
+}

@@ -1,0 +1,6 @@
+---
+source: crates/pawffice_pptx/tests/sample_deck.rs
+expression: json.into_bytes()
+extension: json
+snapshot_kind: binary
+---

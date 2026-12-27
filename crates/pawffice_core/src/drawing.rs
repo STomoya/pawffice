@@ -179,7 +179,7 @@ impl Shape {
                     self.transform = read_transform(reader, &element)?;
                     continue;
                 }
-                "txBody" => {
+                "txBody" if self.text.is_empty() => {
                     self.read_text(reader)?;
                     continue;
                 }
@@ -774,6 +774,17 @@ mod tests {
                 "{content}"
             );
         }
+    }
+
+    #[test]
+    fn only_the_first_text_of_a_shape_counts() {
+        let body = |text: &str| {
+            format!(
+                "<p:txBody><a:p><a:r><a:rPr strike='sngStrike'/><a:t>{text}</a:t></a:r></a:p></p:txBody>"
+            )
+        };
+        let shape = one(&sp("1", &(body("") + &body("ab") + &body("cde"))));
+        assert_eq!((&*shape.text, shape.struck), ("ab", vec![[0, 2]]));
     }
 
     #[test]

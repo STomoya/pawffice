@@ -40,6 +40,17 @@ fuzz_target!(|data: &[u8]| {
             assert!(end.node.iter().chain(&end.candidates).all(known));
         }
     }
+    for (page, diagram) in graph.pages.iter().zip(graph.to_mermaid()) {
+        let count = |start| {
+            let lines = diagram.text.lines().map(str::trim_start);
+            lines.filter(|line| line.starts_with(start)).count()
+        };
+        let ends = count("end");
+        assert_eq!(count("subgraph "), ends);
+        let lines = page.edges.len() - diagram.edges_left_out;
+        let nodes = page.nodes.len() - diagram.nodes_left_out;
+        assert_eq!(diagram.text.lines().count(), 1 + nodes + ends + lines);
+    }
     let json = graph.to_json().unwrap();
     assert_eq!(serde_json::from_str::<Graph>(&json).unwrap(), graph);
 });

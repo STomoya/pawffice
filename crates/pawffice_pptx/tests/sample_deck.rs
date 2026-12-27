@@ -135,3 +135,21 @@ fn output_is_the_same_on_every_platform() {
     let json = sample(&[8, 11, 45]).to_json().unwrap();
     insta::assert_binary_snapshot!("slides.json", json.into_bytes());
 }
+
+/// Render a changed diagram and check it against the slide before accepting it.
+#[test]
+fn diagrams_match_their_snapshots() {
+    for diagram in sample(&[8, 11, 45]).to_mermaid() {
+        insta::assert_snapshot!(format!("mermaid_{}", diagram.page), diagram.text);
+    }
+}
+
+#[test]
+fn diagrams_say_what_they_leave_out() {
+    let left_out: Vec<_> = sample(&[8, 11, 45])
+        .to_mermaid()
+        .iter()
+        .map(|diagram| (diagram.page, diagram.nodes_left_out, diagram.edges_left_out))
+        .collect();
+    assert_eq!(left_out, [(8, 20, 0), (11, 15, 2), (45, 42, 5)]);
+}

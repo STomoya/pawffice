@@ -380,6 +380,7 @@ dependencies = [
 name = "pawffice_pyo3"
 version = "0.1.0"
 dependencies = [
+ "pawffice_core",
  "pawffice_pptx",
  "pyo3",
 ]

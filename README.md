@@ -2,7 +2,19 @@
 
 pawffice is a pure Rust library, with a Python binding, that reads Office files and extracts their content as a graph: shapes become nodes, and arrows become edges.
 
-It is at an early stage and cannot read files yet. PowerPoint comes first.
+It is at an early stage and not released yet. It reads PowerPoint files (`.pptx`), and other formats come later.
+
+```python
+import pawffice
+
+graph = pawffice.read('slides.pptx', pages=[8, 11])
+graph.to_json()  # JSON text on one line
+graph.to_dict()  # the same content as Python objects
+for diagram in graph.to_mermaid():
+    print(diagram.page, diagram.text)
+```
+
+Each end of an arrow says how its shape was found: `attached` when the file stores the connection, `snapped` when it is a guess from the position, and `unresolved` when no shape is close enough.
 
 ## Development
 

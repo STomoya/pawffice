@@ -1,3 +1,5 @@
+use std::fmt;
+
 use serde::{Deserialize, Serialize};
 
 /// The file has no usable document.
@@ -51,4 +53,11 @@ pub enum WarningCode {
     ConnectorTargetMissing,
     /// The ends and names after the limit are not matched by their position.
     TooManyComparisons,
+}
+
+/// The same text as in the JSON.
+impl fmt::Display for WarningCode {
+    fn fmt(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
+        self.serialize(formatter)
+    }
 }

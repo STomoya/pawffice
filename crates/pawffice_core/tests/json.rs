@@ -137,4 +137,5 @@ fn names_of_all_values() {
         "connector_target_missing",
         "too_many_comparisons",
     ]);
+    assert_eq!(WarningCode::PartMissing.to_string(), "part_missing");
 }

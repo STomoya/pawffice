@@ -17,6 +17,7 @@ fuzz_target!(|data: &[u8]| {
             group_depth: 4,
             shapes: 50,
             total_shapes: 80,
+            comparisons: 500,
         },
         ..Options::default()
     };
@@ -33,6 +34,12 @@ fuzz_target!(|data: &[u8]| {
             .as_ref()
             .is_none_or(|parent| ids.contains(parent))
     }));
+    for page in &graph.pages {
+        let known = |id: &String| page.nodes.iter().any(|node| node.id == *id);
+        for end in page.edges.iter().flat_map(|edge| [&edge.from, &edge.to]) {
+            assert!(end.node.iter().chain(&end.candidates).all(known));
+        }
+    }
     let json = graph.to_json().unwrap();
     assert_eq!(serde_json::from_str::<Graph>(&json).unwrap(), graph);
 });

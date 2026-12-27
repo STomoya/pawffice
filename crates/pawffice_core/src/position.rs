@@ -15,74 +15,106 @@ pub struct Position {
 const DEGREE: i64 = 60_000;
 const FULL_TURN: i64 = 360 * DEGREE;
 
+/// A shape on the page, before rounding.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Frame {
+    pub(crate) center: [f64; 2],
+    /// Before rotation and never negative.
+    pub(crate) size: [f64; 2],
+    /// Clockwise, from 0 up to a full turn.
+    rotation: i64,
+    /// Horizontal and vertical. The shape is flipped first and then rotated.
+    pub(crate) flip: [bool; 2],
+}
+
 impl Drawing {
     /// Applies all groups around the shape. `None` when the shape does not say where it is.
     pub fn position(&self, shape: &Shape) -> Option<Position> {
+        self.frame(shape).map(|frame| frame.position())
+    }
+
+    pub(crate) fn frame(&self, shape: &Shape) -> Option<Frame> {
         let own = shape.transform?;
-        let mut size = own.size.map(length);
-        let mut center = center(&own);
-        let mut rotation = own.rotation.rem_euclid(FULL_TURN);
+        let mut frame = Frame {
+            center: center(&own),
+            size: own.size.map(length),
+            rotation: own.rotation.rem_euclid(FULL_TURN),
+            flip: [own.flip_horizontal, own.flip_vertical],
+        };
         let mut parent = shape.parent;
         while let Some(group) = parent.and_then(|index| self.shapes.get(index)) {
             parent = group.parent;
             if let Some(transform) = &group.transform {
-                apply_group(transform, &mut center, &mut size, &mut rotation);
+                frame.apply_group(transform);
             }
         }
-        let [x, y] = center;
-        let [width, height] = size;
-        Some(Position {
-            bbox: [x - width / 2.0, y - height / 2.0, width, height]
-                .map(|value| value.round() as i64),
-            rotation: ((rotation + 300) / 600 % 36_000) as f64 / 100.0,
-        })
+        Some(frame)
     }
 }
 
-/// Moves a shape from the coordinates inside a group to those around it.
-fn apply_group(
-    group: &Transform,
-    [x, y]: &mut [f64; 2],
-    [width, height]: &mut [f64; 2],
-    rotation: &mut i64,
-) {
-    let [group_x, group_y] = center(group);
-    if let Some((child_offset, child_size)) = group.child {
-        let scale = |size: i64, child_size: i64| match child_size {
-            1.. => length(size) / child_size as f64,
-            _ => 1.0,
-        };
-        let [offset_x, offset_y] = group.offset;
-        let [child_x, child_y] = child_offset;
-        let [group_width, group_height] = group.size;
-        let [child_width, child_height] = child_size;
-        let scale_x = scale(group_width, child_width);
-        let scale_y = scale(group_height, child_height);
-        *x = offset_x as f64 + (*x - child_x as f64) * scale_x;
-        *y = offset_y as f64 + (*y - child_y as f64) * scale_y;
-        // The width of a shape on its side runs along the y axis.
-        let on_its_side = (45 * DEGREE..135 * DEGREE).contains(&(*rotation % (180 * DEGREE)));
-        let (width_scale, height_scale) = match on_its_side {
-            true => (scale_y, scale_x),
-            false => (scale_x, scale_y),
-        };
-        *width *= width_scale;
-        *height *= height_scale;
+impl Frame {
+    pub(crate) fn position(&self) -> Position {
+        let [x, y] = self.center;
+        let [width, height] = self.size;
+        Position {
+            bbox: [x - width / 2.0, y - height / 2.0, width, height]
+                .map(|value| value.round() as i64),
+            rotation: ((self.rotation + 300) / 600 % 36_000) as f64 / 100.0,
+        }
     }
-    if group.flip_horizontal {
-        *x = 2.0 * group_x - *x;
-        *rotation = -*rotation;
+
+    pub(crate) fn sin_cos(&self) -> (f64, f64) {
+        sin_cos(self.rotation)
     }
-    if group.flip_vertical {
-        *y = 2.0 * group_y - *y;
-        *rotation = -*rotation;
+
+    /// Moves a shape from the coordinates inside a group to those around it.
+    fn apply_group(&mut self, group: &Transform) {
+        let Self {
+            center: [x, y],
+            size: [width, height],
+            rotation,
+            flip: [flip_x, flip_y],
+        } = self;
+        let [group_x, group_y] = center(group);
+        if let Some((child_offset, child_size)) = group.child {
+            let scale = |size: i64, child_size: i64| match child_size {
+                1.. => length(size) / child_size as f64,
+                _ => 1.0,
+            };
+            let [offset_x, offset_y] = group.offset;
+            let [child_x, child_y] = child_offset;
+            let [group_width, group_height] = group.size;
+            let [child_width, child_height] = child_size;
+            let scale_x = scale(group_width, child_width);
+            let scale_y = scale(group_height, child_height);
+            *x = offset_x as f64 + (*x - child_x as f64) * scale_x;
+            *y = offset_y as f64 + (*y - child_y as f64) * scale_y;
+            // The width of a shape on its side runs along the y axis.
+            let on_its_side = (45 * DEGREE..135 * DEGREE).contains(&(*rotation % (180 * DEGREE)));
+            let (width_scale, height_scale) = match on_its_side {
+                true => (scale_y, scale_x),
+                false => (scale_x, scale_y),
+            };
+            *width *= width_scale;
+            *height *= height_scale;
+        }
+        if group.flip_horizontal {
+            *x = 2.0 * group_x - *x;
+            *rotation = -*rotation;
+            *flip_x = !*flip_x;
+        }
+        if group.flip_vertical {
+            *y = 2.0 * group_y - *y;
+            *rotation = -*rotation;
+            *flip_y = !*flip_y;
+        }
+        let turn = group.rotation.rem_euclid(FULL_TURN);
+        let (sin, cos) = sin_cos(turn);
+        let (from_x, from_y) = (*x - group_x, *y - group_y);
+        *x = group_x + from_x * cos - from_y * sin;
+        *y = group_y + from_x * sin + from_y * cos;
+        *rotation = (*rotation + turn).rem_euclid(FULL_TURN);
     }
-    let turn = group.rotation.rem_euclid(FULL_TURN);
-    let (sin, cos) = sin_cos(turn);
-    let (from_x, from_y) = (*x - group_x, *y - group_y);
-    *x = group_x + from_x * cos - from_y * sin;
-    *y = group_y + from_x * sin + from_y * cos;
-    *rotation = (*rotation + turn).rem_euclid(FULL_TURN);
 }
 
 fn center(transform: &Transform) -> [f64; 2] {

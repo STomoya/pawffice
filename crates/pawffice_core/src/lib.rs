@@ -4,12 +4,13 @@ mod drawing;
 mod error;
 mod graph;
 mod limits;
+mod matching;
 mod package;
 mod position;
 mod relationships;
 mod xml;
 
-pub use drawing::{Drawing, Placeholder, Shape, ShapeKind, Transform};
+pub use drawing::{Drawing, Fill, Placeholder, Shape, ShapeKind, Transform};
 pub use error::{Error, Warning, WarningCode};
 pub use graph::{
     Arrow, Cell, Edge, EdgeKind, EdgeOrigin, End, EndVia, FORMAT_VERSION, Graph, Label, LabelVia,

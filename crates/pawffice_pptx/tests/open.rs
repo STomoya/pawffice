@@ -4,7 +4,9 @@
 use std::io::{Cursor, ErrorKind, Write};
 use std::path::PathBuf;
 
-use pawffice_core::{Error as FileError, Graph, Limits, Node, NodeKind, PageKind, WarningCode};
+use pawffice_core::{
+    EndVia, Error as FileError, Graph, Limits, Node, NodeKind, PageKind, WarningCode,
+};
 use pawffice_pptx::{Error, Options, read_bytes, read_path};
 use zip::ZipWriter;
 use zip::write::SimpleFileOptions;
@@ -578,11 +580,97 @@ fn node_ids_are_unique() {
 }
 
 #[test]
-fn connectors_are_not_nodes() {
-    let connector = format!("<p:cxnSp>{POSITION}</p:cxnSp>");
-    let graph = read(&deck(&[&slide(&(connector + &shape("x", "", "a")))]));
-    assert_eq!(graph.pages[0].nodes.len(), 1);
-    assert_eq!(graph.pages[0].nodes[0].text, "a");
+fn connectors_are_edges() {
+    let connector = "<p:cxnSp><p:nvCxnSpPr><p:cNvPr id=\"3\"/><p:cNvCxnSpPr><a:stCxn id=\"2\"/><a:endCxn id=\"9\"/></p:cNvCxnSpPr></p:nvCxnSpPr>\
+         <p:spPr><a:xfrm><a:off x=\"4\" y=\"5\"/><a:ext cx=\"900000\" cy=\"0\"/></a:xfrm></p:spPr></p:cxnSp>";
+    let graph = read(&deck(&[&slide(
+        &(connector.to_owned() + &shape("x", "", "a")),
+    )]));
+    let page = &graph.pages[0];
+    assert_eq!(page.nodes.len(), 1);
+    let [edge] = &*page.edges else {
+        panic!("{:?}", page.edges);
+    };
+    assert_eq!(edge.id, "s1/3");
+    assert_eq!(edge.from.node.as_deref(), Some("s1/2"));
+    assert_eq!(
+        (edge.from.via, edge.to.via),
+        (EndVia::Attached, EndVia::Unresolved)
+    );
+    assert_eq!(edge.to.point, [900_004, 5]);
+    assert_eq!(codes(&page.warnings), [WarningCode::ConnectorTargetMissing]);
+    assert_eq!(
+        page.warnings[0].part.as_deref(),
+        Some("ppt/slides/part1.xml")
+    );
+}
+
+const ARROW: &str = "<p:cxnSp><p:spPr><a:xfrm><a:off x=\"2\" y=\"2\"/><a:ext cx=\"900000\" cy=\"0\"/></a:xfrm></p:spPr></p:cxnSp>";
+
+#[test]
+fn fill_and_border_come_from_the_slide_then_the_layout_then_the_master() {
+    let with = |properties: &str| {
+        placeholder("type=\"title\"", Some(1))
+            .replace("</p:spPr>", &format!("{properties}</p:spPr>"))
+    };
+    let (filled, empty) = ("<a:solidFill/>", "<a:noFill/>");
+    let border = "<a:ln><a:solidFill/></a:ln>";
+    for (on_slide, layout, master, hit) in [
+        ("", "", "", false),
+        ("", filled, "", true),
+        ("", "", filled, true),
+        ("", "", border, true),
+        (empty, filled, filled, false),
+        ("", empty, filled, false),
+        (empty, border, "", true),
+    ] {
+        let content = with(on_slide) + ARROW;
+        let graph = read(&with_layout(&slide(&content), &with(layout), &with(master)));
+        let page = &graph.pages[0];
+        assert_eq!(
+            page.edges.len(),
+            usize::from(hit),
+            "{on_slide} {layout} {master}"
+        );
+    }
+}
+
+#[test]
+fn a_layout_is_only_read_when_it_can_matter() {
+    let title = placeholder("type=\"title\"", Some(1));
+    let mut parts = with_layout(&slide(&title), "", "");
+    parts.retain(|part| part.0 != "ppt/l/layout.xml");
+    assert_eq!(read(&parts).warnings, []);
+    let mut parts = with_layout(&slide(&(title + ARROW)), "", "");
+    parts.retain(|part| part.0 != "ppt/l/layout.xml");
+    assert_eq!(codes(&read(&parts).warnings), [WarningCode::PartMissing]);
+}
+
+#[test]
+fn limit_on_the_comparisons_of_all_slides_together() {
+    let content = slide(&(format!("<p:pic>{POSITION}</p:pic>") + ARROW));
+    let parts = deck(&[&content, &content, &content]);
+    let limits = Limits {
+        comparisons: 2,
+        ..Limits::default()
+    };
+    let graph = read_bytes(
+        &pack(&parts),
+        &Options {
+            limits,
+            ..Options::default()
+        },
+    )
+    .unwrap();
+    let codes: Vec<_> = graph
+        .pages
+        .iter()
+        .map(|page| codes(&page.warnings))
+        .collect();
+    assert_eq!(
+        codes,
+        [vec![], vec![], vec![WarningCode::TooManyComparisons]]
+    );
 }
 
 #[test]
@@ -757,7 +845,16 @@ fn nodes_of_the_sample_deck() {
     assert_eq!(count(NodeKind::Group), 44);
     assert_eq!(count(NodeKind::Table), 9);
     assert_eq!(count(NodeKind::SmartArt), 5);
-    assert_eq!(nodes.len(), 960);
+    let edges = graph
+        .pages
+        .iter()
+        .map(|page| page.edges.len())
+        .sum::<usize>();
+    // Every connector is an edge or a divider.
+    assert_eq!(edges + count(NodeKind::Divider), 77);
+    assert_eq!(nodes.len(), 960 + count(NodeKind::Divider));
+    assert_eq!(nodes.iter().filter(|node| node.label.is_some()).count(), 11);
+    assert!(graph.pages.iter().all(|page| page.warnings.is_empty()));
 
     let example = include_str!("../../pawffice_core/tests/draft_example.json");
     let example: Graph = serde_json::from_str(example).unwrap();
@@ -767,15 +864,14 @@ fn nodes_of_the_sample_deck() {
             .iter()
             .find(|node| node.id == expected.id)
             .unwrap();
-        // Arrow matching fills in the label.
-        assert_eq!(
-            node,
-            &Node {
-                label: None,
-                ..expected.clone()
-            }
-        );
+        assert_eq!(node, expected);
     }
+    let expected = &example.pages[0].edges[0];
+    let edge = graph.pages[10]
+        .edges
+        .iter()
+        .find(|edge| edge.id == expected.id);
+    assert_eq!(edge, Some(expected));
 }
 
 /// Two slides with a title that only the master places, each with a layout of its own.

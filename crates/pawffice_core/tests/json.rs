@@ -134,5 +134,7 @@ fn names_of_all_values() {
         "group_too_deep",
         "too_many_shapes",
         "position_missing",
+        "connector_target_missing",
+        "too_many_comparisons",
     ]);
 }

@@ -47,4 +47,8 @@ pub enum WarningCode {
     TooManyShapes,
     /// The `bbox` of such nodes is all 0.
     PositionMissing,
+    /// Such ends are matched by their position.
+    ConnectorTargetMissing,
+    /// The ends and names after the limit are not matched by their position.
+    TooManyComparisons,
 }

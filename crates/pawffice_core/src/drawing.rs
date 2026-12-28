@@ -26,9 +26,6 @@ pub struct Shape {
     pub transform: Option<Transform>,
     /// The preset name, unchanged. `None` for anything without a preset.
     pub geometry: Option<String>,
-    /// Only for speech bubbles: where the pointer ends, from the center of the bubble and in
-    /// 100,000ths of its size.
-    pub pointer: Option<[i64; 2]>,
     /// With `\n` for each new paragraph or line break, but empty when there is nothing else.
     pub text: String,
     /// A range never contains a line break.
@@ -247,13 +244,7 @@ impl Shape {
                 }
                 "stCxn" => self.start = attribute(&element, "id"),
                 "endCxn" => self.end = attribute(&element, "id"),
-                "prstGeom" => {
-                    self.geometry = attribute(&element, "prst");
-                    if let Some(setting) = self.geometry.as_deref().and_then(PointerSetting::of) {
-                        self.pointer = Some(setting.read(reader)?);
-                        continue;
-                    }
-                }
+                "prstGeom" => self.geometry = attribute(&element, "prst"),
                 "noFill" => self.fill = Some(Fill::None),
                 "solidFill" | "gradFill" | "blipFill" | "pattFill" => self.fill = Some(Fill::Own),
                 "grpFill" => self.fill = Some(Fill::Group),
@@ -325,71 +316,6 @@ impl Shape {
             reader.skip_element()?;
         }
         Ok(())
-    }
-}
-
-/// How a kind of speech bubble says where its pointer ends.
-struct PointerSetting {
-    /// For x and y.
-    names: [&'static str; 2],
-    default: [i64; 2],
-    center: i64,
-}
-
-impl PointerSetting {
-    fn of(geometry: &str) -> Option<Self> {
-        let (names, default, center) = match geometry {
-            "wedgeRectCallout"
-            | "wedgeRoundRectCallout"
-            | "wedgeEllipseCallout"
-            | "cloudCallout" => (["adj1", "adj2"], [-20_833, 62_500], 0),
-            "callout1" | "borderCallout1" | "accentCallout1" | "accentBorderCallout1" => {
-                (["adj4", "adj3"], [-38_333, 112_500], 50_000)
-            }
-            "callout2" | "borderCallout2" | "accentCallout2" | "accentBorderCallout2" => {
-                (["adj6", "adj5"], [-46_667, 112_500], 50_000)
-            }
-            "callout3" | "borderCallout3" | "accentCallout3" | "accentBorderCallout3" => {
-                (["adj8", "adj7"], [-8_333, 112_963], 50_000)
-            }
-            _ => return None,
-        };
-        Some(Self {
-            names,
-            default,
-            center,
-        })
-    }
-
-    /// Reads up to the end of the geometry that `reader` has just entered.
-    fn read(&self, reader: &mut XmlReader) -> Result<[i64; 2], Warning> {
-        let mut pointer = self.default;
-        let mut depth = 0;
-        while let Some(event) = reader.next_event()? {
-            let element = match event {
-                XmlEvent::Start(element) => element,
-                XmlEvent::End if depth == 0 => break,
-                XmlEvent::End => {
-                    depth -= 1;
-                    continue;
-                }
-                XmlEvent::Text(_) => continue,
-            };
-            if element.local_name().as_ref() == "avLst" {
-                depth += 1;
-                continue;
-            }
-            let name = attribute(&element, "name");
-            let formula = attribute(&element, "fmla").unwrap_or_default();
-            let value = formula.strip_prefix("val ").and_then(|it| it.parse().ok());
-            for (known, end) in self.names.iter().zip(&mut pointer) {
-                if let (true, Some(value)) = (name.as_deref() == Some(known), value) {
-                    *end = value;
-                }
-            }
-            reader.skip_element()?;
-        }
-        Ok(pointer.map(|value| value.saturating_sub(self.center)))
     }
 }
 
@@ -720,64 +646,6 @@ mod tests {
             .iter()
             .map(|shape| (&*shape.id, shape.parent))
             .collect()
-    }
-
-    #[test]
-    fn pointers_of_speech_bubbles() {
-        let pointer = |preset: &str, settings: &str| {
-            let shape = one(&format!(
-                "<p:sp><p:spPr><a:prstGeom prst='{preset}'><a:avLst>{settings}</a:avLst></a:prstGeom>\
-                 <a:solidFill/></p:spPr></p:sp>"
-            ));
-            assert_eq!(shape.geometry.as_deref(), Some(preset));
-            assert_eq!(shape.fill, Some(Fill::Own));
-            shape.pointer
-        };
-        let set = "<a:gd name='adj1' fmla='val 1'/><a:gd name='adj2' fmla='val -2'/>\
-                   <a:gd name='adj3' fmla='val 3'/><a:gd name='adj4' fmla='val 4'/>\
-                   <a:gd name='adj5' fmla='val 5'/><a:gd name='adj6' fmla='val 6'/>\
-                   <a:gd name='adj7' fmla='val 7'/><a:gd name='adj8' fmla='val 8'/>";
-        for preset in [
-            "wedgeRectCallout",
-            "wedgeRoundRectCallout",
-            "wedgeEllipseCallout",
-            "cloudCallout",
-        ] {
-            assert_eq!(pointer(preset, ""), Some([-20_833, 62_500]), "{preset}");
-            assert_eq!(pointer(preset, set), Some([1, -2]), "{preset}");
-        }
-        // These count from the top left corner, and give y before x.
-        for (lines, default, own) in [
-            ("1", [-88_333, 62_500], [4, 3]),
-            ("2", [-96_667, 62_500], [6, 5]),
-            ("3", [-58_333, 62_963], [8, 7]),
-        ] {
-            for style in [
-                "callout",
-                "borderCallout",
-                "accentCallout",
-                "accentBorderCallout",
-            ] {
-                let preset = format!("{style}{lines}");
-                assert_eq!(pointer(&preset, ""), Some(default), "{preset}");
-                let own = own.map(|value| value - 50_000);
-                assert_eq!(pointer(&preset, set), Some(own), "{preset}");
-            }
-        }
-        for preset in [
-            "rect",
-            "rightArrow",
-            "rightArrowCallout",
-            "callout4",
-            "callout",
-        ] {
-            assert_eq!(pointer(preset, set), None, "{preset}");
-        }
-        let broken = "<a:gd name='adj1' fmla='*/ w 1 2'/><a:gd fmla='val 9'/>\
-                      <a:gd name='adj2' fmla='val 99999999999999999999'/>";
-        assert_eq!(pointer("cloudCallout", broken), Some([-20_833, 62_500]));
-        let lowest = "<a:gd name='adj4' fmla='val -9223372036854775808'/>";
-        assert_eq!(pointer("callout1", lowest), Some([i64::MIN, 62_500]));
     }
 
     #[test]

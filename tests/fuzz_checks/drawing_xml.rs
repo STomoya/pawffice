@@ -1,6 +1,6 @@
 //! Shared by the fuzz target and the test that replays its past crashes.
 
-use pawffice_core::{Drawing, Edge, EdgeOrigin, Limits, ShapeKind, TextRange, XmlReader};
+use pawffice_core::{Drawing, Limits, ShapeKind, TextRange, XmlReader};
 
 pub fn check(data: &[u8]) {
     let Ok(xml) = str::from_utf8(data) else {
@@ -47,13 +47,7 @@ pub fn check(data: &[u8]) {
         .map(|index| index.to_string())
         .collect();
     let (nodes, edges) = drawing.connect("p.xml", &ids, &mut 500);
-    // Block arrows and speech bubbles are nodes and edges.
-    let is_line =
-        |edge: &&Edge| matches!(edge.origin, EdgeOrigin::Connector | EdgeOrigin::LineShape);
-    assert_eq!(
-        nodes.len() + edges.iter().filter(is_line).count(),
-        ids.len()
-    );
+    assert_eq!(nodes.len() + edges.len(), ids.len());
     let known = |id: &String| nodes.iter().any(|node| node.id == *id);
     for end in edges.iter().flat_map(|edge| [&edge.from, &edge.to]) {
         assert!(end.node.iter().chain(&end.candidates).all(known));

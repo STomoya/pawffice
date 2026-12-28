@@ -144,7 +144,7 @@ class NodeDict(TypedDict):
 class LabelDict(TypedDict):
     text: str
     node: str
-    via: Literal['overlap', 'nearby']
+    via: Literal['overlap', 'nearby', 'own']
 
 class CellDict(TypedDict):
     text: str

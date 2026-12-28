@@ -5,7 +5,7 @@
 
 use std::path::PathBuf;
 
-use pawffice_core::{Arrow, Edge, End, EndVia, Graph, NodeKind};
+use pawffice_core::{Arrow, Edge, EdgeOrigin, End, EndVia, Graph, NodeKind};
 use pawffice_pptx::{Options, read_path};
 
 /// Checked by a person against the slides, so never change it to match the output.
@@ -147,6 +147,37 @@ fn labels_of_arrows() {
             ("s33/18", "必要なものを選択し\nさらに追加"),
             ("s45/18", "住所文字列"),
             ("s45/21", "突合"),
+        ]
+    );
+}
+
+/// Each edge was checked in a sketch of its slide.
+#[test]
+fn edges_of_block_arrows_and_speech_bubbles() {
+    let pages = sample(&[11, 17, 18, 20, 27, 30, 37]).pages;
+    let edges = pages.iter().flat_map(|page| &page.edges);
+    let is_line =
+        |edge: &&Edge| matches!(edge.origin, EdgeOrigin::Connector | EdgeOrigin::LineShape);
+    let found: Vec<_> = edges
+        .filter(|edge| !is_line(edge))
+        .map(|edge| {
+            let [from, to] = [&edge.from, &edge.to].map(|end| shape_id(end.node.as_ref().unwrap()));
+            format!("{}: {from} -> {to}", edge.id)
+        })
+        .collect();
+    assert_eq!(
+        found,
+        [
+            "s17/17: 2 -> 14",
+            "s17/20: 14 -> 4",
+            "s17/21: 14 -> 4",
+            "s18/131: 131 -> 114",
+            "s18/136: 136 -> 130",
+            "s20/54: 54 -> 53",
+            "s20/55: 55 -> 40",
+            "s27/156: 144 -> 2",
+            "s30/10: 4 -> 2",
+            "s37/10: 10 -> 9",
         ]
     );
 }

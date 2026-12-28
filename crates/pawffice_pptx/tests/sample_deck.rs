@@ -5,7 +5,7 @@
 
 use std::path::PathBuf;
 
-use pawffice_core::{Arrow, Edge, End, EndVia, Graph};
+use pawffice_core::{Arrow, Edge, End, EndVia, Graph, NodeKind};
 use pawffice_pptx::{Options, read_path};
 
 /// Checked by a person against the slides, so never change it to match the output.
@@ -57,7 +57,7 @@ const ANSWER_KEY: [(usize, &[&str]); 3] = [
     ),
 ];
 
-/// Lines without arrowheads in the drawing of a map on slide 45. Whether they are edges is open.
+/// Lines without arrowheads in the drawing of a map on slide 45. They are not edges.
 const ROADS: [&str; 14] = [
     "46", "48", "49", "50", "51", "52", "53", "54", "56", "57", "58", "59", "60", "61",
 ];
@@ -103,12 +103,7 @@ fn lines(edge: &Edge) -> [String; 2] {
 fn edges_match_the_answer_key() {
     for (page, key) in ANSWER_KEY {
         let edges: Vec<_> = sample(&[page]).pages.remove(0).edges;
-        let is_road = |edge: &&Edge| page == 45 && ROADS.contains(&shape_id(&edge.id));
-        let found: Vec<_> = edges
-            .iter()
-            .filter(|edge| !is_road(edge))
-            .map(lines)
-            .collect();
+        let found: Vec<_> = edges.iter().map(lines).collect();
         let missing: Vec<_> = key
             .iter()
             .filter(|line| !found.iter().flatten().any(|found| found == *line))
@@ -119,6 +114,41 @@ fn edges_match_the_answer_key() {
         );
         assert_eq!(found.len(), key.len(), "slide {page}: {found:#?}");
     }
+}
+
+#[test]
+fn roads_of_a_map_are_dividers() {
+    let nodes = sample(&[45]).pages.remove(0).nodes;
+    let dividers: Vec<_> = nodes
+        .iter()
+        .filter(|node| node.kind == NodeKind::Divider)
+        .map(|node| shape_id(&node.id))
+        .collect();
+    assert_eq!(dividers, ROADS);
+}
+
+/// Each label was checked in a sketch of its slide.
+#[test]
+fn labels_of_arrows() {
+    let labels: Vec<_> = sample(&[8, 11, 19, 33, 45])
+        .pages
+        .into_iter()
+        .flat_map(|page| page.edges)
+        .filter_map(|edge| Some((edge.id, edge.label?.text)))
+        .collect();
+    let labels: Vec<_> = labels.iter().map(|(id, text)| (&**id, &**text)).collect();
+    assert_eq!(
+        labels,
+        [
+            ("s8/46", "部分利用\n拡張"),
+            ("s11/93", "参照"),
+            ("s19/21", "1    N"),
+            ("s19/28", "N    N"),
+            ("s33/18", "必要なものを選択し\nさらに追加"),
+            ("s45/18", "住所文字列"),
+            ("s45/21", "突合"),
+        ]
+    );
 }
 
 /// Check a changed snapshot against the slide before accepting it.
@@ -151,5 +181,5 @@ fn diagrams_say_what_they_leave_out() {
         .iter()
         .map(|diagram| (diagram.page, diagram.nodes_left_out, diagram.edges_left_out))
         .collect();
-    assert_eq!(left_out, [(8, 20, 0), (11, 15, 2), (45, 42, 5)]);
+    assert_eq!(left_out, [(8, 20, 0), (11, 15, 2), (45, 62, 0)]);
 }

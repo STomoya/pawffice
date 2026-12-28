@@ -56,6 +56,7 @@ pub fn check(data: &[u8]) {
         nodes
             .iter()
             .filter_map(|node| node.label.as_ref())
+            .chain(edges.iter().filter_map(|edge| edge.label.as_ref()))
             .all(|label| known(&label.node))
     );
 }

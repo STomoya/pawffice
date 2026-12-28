@@ -18,7 +18,7 @@ pub struct Limits {
     pub shapes: usize,
     /// The same for all drawings and charts together.
     pub total_shapes: usize,
-    /// Pairs of shapes compared to match arrows and names by position, in all drawings together.
+    /// Pairs of shapes compared to match arrows, names and labels by position, in all drawings together.
     pub comparisons: usize,
 }
 

@@ -796,7 +796,11 @@ expression: page
       "kind": "connects",
       "origin": "connector",
       "arrow": "both",
-      "label": null,
+      "label": {
+        "text": "参照",
+        "node": "s11/145",
+        "via": "nearby"
+      },
       "from": {
         "node": "s11/58",
         "via": "attached",

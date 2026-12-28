@@ -10,6 +10,8 @@ use crate::{
 const NEAR: f64 = 91_440.0;
 /// Keeps the output of a hostile drawing small, where every end is near every shape.
 const MAX_CANDIDATES: usize = 5;
+/// A taller text box is a paragraph and not a label: 0.9 inch.
+const MAX_LABEL_HEIGHT: f64 = 9.0 * NEAR;
 
 impl Drawing {
     /// Turns the shapes into nodes and edges, both in drawing order. `ids` has the output ID of each
@@ -40,7 +42,17 @@ impl Drawing {
             Some(*names.get(index).unwrap_or(index))
         };
 
+        let label = |index: usize, via| {
+            Some(Label {
+                text: self.shapes.get(index)?.text.clone(),
+                node: ids.get(index)?.clone(),
+                via,
+            })
+        };
+        let with_text = self.groups_with_text();
         let mut edges = Vec::new();
+        let mut lines = Vec::new();
+        let mut ends = BTreeSet::new();
         let mut dividers = BTreeSet::new();
         let mut missing = 0;
         for (index, ((shape, id), frame)) in self.shapes.iter().zip(ids).zip(&frames).enumerate() {
@@ -57,10 +69,19 @@ impl Drawing {
                 let line = Outline::new(frame, None);
                 [line.point([-1.0, -1.0]), line.point([1.0, 1.0])]
             });
+            let is_loose = attached == [None, None];
+            let is_plain = shape.arrow == Arrow::None;
+            let is_in_drawing = |group| is_loose || !with_text.contains(&group);
+            if is_plain && shape.parent.is_some_and(is_in_drawing) {
+                dividers.insert(index);
+                continue;
+            }
             let near = match points {
                 Some(points) if attached.contains(&None) => matcher.near(points),
                 _ => Default::default(),
             };
+            let found = zip2(attached, near.each_ref().map(|near| near.first().copied()))
+                .map(|(attached, near)| attached.or(near));
             let [from, to] =
                 zip3(attached, near, points.unwrap_or_default()).map(|(attached, near, point)| {
                     let id_of = |index: usize| ids.get(index).cloned();
@@ -81,9 +102,18 @@ impl Drawing {
                         candidates,
                     }
                 });
-            if shape.arrow == Arrow::None && from.node.is_none() && to.node.is_none() {
+            let is_unattached_line = is_plain && is_loose;
+            if is_unattached_line && found[0] == found[1] {
                 dividers.insert(index);
                 continue;
+            }
+            ends.extend(found.into_iter().flatten());
+            if let (Some(points), false) = (points, is_unattached_line) {
+                lines.push(Line {
+                    edge: edges.len(),
+                    points,
+                    ends: found,
+                });
             }
             edges.push(Edge {
                 id: id.clone(),
@@ -97,6 +127,14 @@ impl Drawing {
                 from,
                 to,
             });
+        }
+
+        for (edge, text_box) in matcher.labels(&frames, &lines, |index| {
+            names.contains_key(&index) || ends.contains(&index)
+        }) {
+            if let Some(edge) = edges.get_mut(edge) {
+                edge.label = label(text_box, LabelVia::Nearby);
+            }
         }
 
         let labels: BTreeMap<_, _> = names.iter().map(|(name, shape)| (shape, name)).collect();
@@ -113,13 +151,7 @@ impl Drawing {
                 ShapeKind::Group => NodeKind::Group,
             };
             let position = frame.as_ref().map(Frame::position).unwrap_or_default();
-            let label = labels.get(&index).and_then(|&&name| {
-                Some(Label {
-                    text: self.shapes.get(name)?.text.clone(),
-                    node: ids.get(name)?.clone(),
-                    via: LabelVia::Overlap,
-                })
-            });
+            let name = labels.get(&index);
             nodes.push(Node {
                 id: id.clone(),
                 kind,
@@ -129,7 +161,7 @@ impl Drawing {
                 parent: shape.parent.and_then(|parent| ids.get(parent)).cloned(),
                 bbox: position.bbox,
                 rotation: position.rotation,
-                label,
+                label: name.and_then(|&&name| label(name, LabelVia::Overlap)),
                 rows: shape.rows.clone(),
                 image_hash: None,
                 chart: None,
@@ -154,7 +186,8 @@ impl Drawing {
             warn(WarningCode::ConnectorTargetMissing, message);
         }
         if !is_complete {
-            let message = "too many shapes to match all arrows and names by position".to_owned();
+            let message =
+                "too many shapes to match all arrows, names and labels by position".to_owned();
             warn(WarningCode::TooManyComparisons, message);
         }
         (nodes, edges)
@@ -187,6 +220,21 @@ impl Drawing {
                 })
             })
             .collect()
+    }
+
+    fn groups_with_text(&self) -> BTreeSet<usize> {
+        let mut groups = BTreeSet::new();
+        for shape in &self.shapes {
+            let has_text = match shape.kind {
+                ShapeKind::Table | ShapeKind::Chart | ShapeKind::SmartArt => true,
+                _ => !shape.text.trim().is_empty(),
+            };
+            let mut parent = shape.parent.filter(|_| has_text);
+            while let Some(group) = parent.filter(|&group| groups.insert(group)) {
+                parent = self.shapes.get(group).and_then(|group| group.parent);
+            }
+        }
+        groups
     }
 
     fn is_visible(&self, shape: &Shape) -> bool {
@@ -223,6 +271,15 @@ struct Target {
     index: usize,
     outline: Outline,
     area: f64,
+}
+
+/// An edge that can have a label.
+struct Line {
+    /// Position in the list of edges.
+    edge: usize,
+    points: [[f64; 2]; 2],
+    /// Positions in `Drawing::shapes`.
+    ends: [Option<usize>; 2],
 }
 
 struct Matcher<'a> {
@@ -286,6 +343,79 @@ impl Matcher<'_> {
             }
         }
         names
+    }
+
+    /// Edges with the text box that says what they mean, at most one for each.
+    fn labels(
+        &mut self,
+        frames: &[Option<Frame>],
+        lines: &[Line],
+        is_used: impl Fn(usize) -> bool,
+    ) -> Vec<(usize, usize)> {
+        let shapes = &self.drawing.shapes;
+        let is_blank = |shape: &Shape| shape.text.trim().is_empty();
+        let outline = |index: usize| Some(Outline::new(frames.get(index)?.as_ref()?, None));
+        let is_block_arrow = |shape: &Shape| {
+            let geometry = shape.geometry.as_deref().unwrap_or_default();
+            shape.kind == ShapeKind::Shape && geometry.contains("Arrow")
+        };
+        let block_arrows: Vec<_> = (0..)
+            .zip(shapes)
+            .filter(|(_, shape)| is_block_arrow(shape))
+            .filter_map(|(index, _)| outline(index))
+            .collect();
+        let is_panel = |target: &&Target| {
+            let shape = shapes.get(target.index);
+            shape.is_some_and(|it| it.kind == ShapeKind::Shape && is_blank(it))
+        };
+        let mut found: BTreeMap<usize, (f64, usize)> = BTreeMap::new();
+        for (index, shape) in shapes.iter().enumerate() {
+            let Some(text) = outline(index) else { continue };
+            if shape.kind != ShapeKind::Shape
+                || is_blank(shape)
+                || shape.placeholder.is_some()
+                || self.drawing.is_visible(shape)
+                || is_used(index)
+                || 2.0 * text.half[1].abs() > MAX_LABEL_HEIGHT
+            {
+                continue;
+            }
+            if !self.may_compare(lines.len()) {
+                break;
+            }
+            let distances = lines.iter().filter_map(|line| {
+                let (distance, is_beside) = text.distance_to_line(line.points)?;
+                Some((distance, is_beside, line))
+            });
+            let nearest = distances.min_by(|a, b| a.0.total_cmp(&b.0));
+            let Some((distance, true, line)) = nearest else {
+                continue;
+            };
+            if !self.may_compare(block_arrows.len() + self.targets.len()) {
+                break;
+            }
+            let is_heading_of = |end: &Option<usize>| {
+                let end = end.and_then(outline);
+                end.is_some_and(|end| text.is_heading_of(&end))
+            };
+            let is_only_crossed = |panel: &Target| {
+                panel.area > text.area()
+                    && panel.outline.contains(text.center)
+                    && !line.points.iter().any(|&end| panel.outline.contains(end))
+            };
+            if block_arrows.iter().any(|arrow| text.overlaps(arrow))
+                || line.ends.iter().any(is_heading_of)
+                || self.targets.iter().filter(is_panel).any(is_only_crossed)
+            {
+                continue;
+            }
+            let best = found.entry(line.edge).or_insert((distance, index));
+            if distance < best.0 {
+                *best = (distance, index);
+            }
+        }
+        let found = found.into_iter();
+        found.map(|(edge, (_, index))| (edge, index)).collect()
     }
 
     /// The shapes that each end of a line is in or near, best first.
@@ -393,22 +523,93 @@ impl Outline {
         if distance <= 1.0 { 0.0 } else { distance }
     }
 
+    /// For a line that touches the shape, or nearly does: how far it is from the center, squared,
+    /// and whether the center is beside the line and not beyond one of its ends.
+    // shortcut: a bent connector counts as straight, use its real path when labels miss it.
+    fn distance_to_line(&self, line: [[f64; 2]; 2]) -> Option<(f64, bool)> {
+        let (distance, along) = segment_distance_squared(self.center, line);
+        let is_beside = 0.0 < along && along < 1.0;
+        self.is_near_line(line).then_some((distance, is_beside))
+    }
+
+    /// For a rectangle.
+    fn is_near_line(&self, line: [[f64; 2]; 2]) -> bool {
+        let corners = [[-1.0, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]];
+        let corners = corners.map(|corner| self.point(corner));
+        let to_line = corners.map(|corner| segment_distance_squared(corner, line).0);
+        let to_ends = line.map(|end| self.distance_squared(end));
+        // Rounding must not put a text box out of reach.
+        let near = (NEAR + 1.0) * (NEAR + 1.0);
+        if to_line.iter().chain(&to_ends).any(|&it| it <= near) {
+            return true;
+        }
+        // Both ends and all corners are far away when the line crosses the middle.
+        let [first, second, third, fourth] = corners;
+        let crosses = |other| are_crossing(line, other);
+        crosses([first, third]) || crosses([second, fourth])
+    }
+
+    fn area(&self) -> f64 {
+        4.0 * (self.half[0] * self.half[1]).abs()
+    }
+
+    /// Half of the size of the upright box around the shape.
+    fn reach(&self) -> [f64; 2] {
+        let [x, y] = self.half.map(f64::abs);
+        let (sin, cos) = (self.sin.abs(), self.cos.abs());
+        [x * cos + y * sin, x * sin + y * cos]
+    }
+
+    /// Width and height that the upright boxes around both share, negative when there is a gap.
+    fn shared(&self, other: &Self) -> [f64; 2] {
+        let sides = zip3(self.center, other.center, zip2(self.reach(), other.reach()));
+        sides.map(|(center, other_center, (reach, other_reach))| {
+            let end = (center + reach).min(other_center + other_reach);
+            let start = (center - reach).max(other_center - other_reach);
+            end - start
+        })
+    }
+
+    fn overlaps(&self, other: &Self) -> bool {
+        self.shared(other).iter().all(|&side| side >= 0.0)
+    }
+
     /// Compares the upright boxes around both.
     fn covers_half_of(&self, other: &Self) -> bool {
-        let reach = |outline: &Self| {
-            let [x, y] = outline.half.map(f64::abs);
-            let (sin, cos) = (outline.sin.abs(), outline.cos.abs());
-            [x * cos + y * sin, x * sin + y * cos]
-        };
-        let sides = zip3(self.center, other.center, zip2(reach(self), reach(other)));
-        let [(width, full_width), (height, full_height)] =
-            sides.map(|(center, other_center, (reach, other_reach))| {
-                let end = (center + reach).min(other_center + other_reach);
-                let start = (center - reach).max(other_center - other_reach);
-                ((end - start).max(0.0), 2.0 * other_reach)
-            });
+        let [width, height] = self.shared(other).map(|side| side.max(0.0));
+        let [full_width, full_height] = other.reach().map(|reach| 2.0 * reach);
         2.0 * width * height >= full_width * full_height
     }
+
+    /// Directly above or below the other shape, with most of its width.
+    fn is_heading_of(&self, other: &Self) -> bool {
+        let [width, height] = self.shared(other);
+        width > self.reach()[0] && height.abs() <= NEAR / 2.0
+    }
+}
+
+fn are_crossing(one: [[f64; 2]; 2], other: [[f64; 2]; 2]) -> bool {
+    let are_apart = |[start, end]: [[f64; 2]; 2], points: [[f64; 2]; 2]| {
+        let [first, second] = points.map(|point| {
+            (end[0] - start[0]) * (point[1] - start[1])
+                - (end[1] - start[1]) * (point[0] - start[0])
+        });
+        first <= 0.0 && second >= 0.0 || first >= 0.0 && second <= 0.0
+    };
+    are_apart(one, other) && are_apart(other, one)
+}
+
+/// Also returns where the nearest point is, from 0 at the start to 1 at the end.
+fn segment_distance_squared([x, y]: [f64; 2], [start, end]: [[f64; 2]; 2]) -> (f64, f64) {
+    let (side_x, side_y) = (end[0] - start[0], end[1] - start[1]);
+    let (from_x, from_y) = (x - start[0], y - start[1]);
+    let length = side_x * side_x + side_y * side_y;
+    let along = match length > 0.0 {
+        true => ((from_x * side_x + from_y * side_y) / length).clamp(0.0, 1.0),
+        false => 0.0,
+    };
+    let (off_x, off_y) = (from_x - along * side_x, from_y - along * side_y);
+    (off_x * off_x + off_y * off_y, along)
 }
 
 fn polygon_distance_squared(
@@ -418,19 +619,11 @@ fn polygon_distance_squared(
     let mut distance = f64::INFINITY;
     let (mut is_left, mut is_right) = (true, true);
     let next = corners.clone().skip(1).chain(corners.clone().take(1));
-    for ([start_x, start_y], [end_x, end_y]) in corners.zip(next) {
-        let (side_x, side_y) = (end_x - start_x, end_y - start_y);
-        let (from_x, from_y) = (x - start_x, y - start_y);
-        let cross = side_x * from_y - side_y * from_x;
+    for (start, end) in corners.zip(next) {
+        let cross = (end[0] - start[0]) * (y - start[1]) - (end[1] - start[1]) * (x - start[0]);
         is_left &= cross < 0.0;
         is_right &= cross > 0.0;
-        let length = side_x * side_x + side_y * side_y;
-        let along = match length > 0.0 {
-            true => ((from_x * side_x + from_y * side_y) / length).clamp(0.0, 1.0),
-            false => 0.0,
-        };
-        let (off_x, off_y) = (from_x - along * side_x, from_y - along * side_y);
-        distance = distance.min(off_x * off_x + off_y * off_y);
+        distance = distance.min(segment_distance_squared([x, y], [start, end]).0);
     }
     if is_left || is_right { 0.0 } else { distance }
 }
@@ -1071,6 +1264,339 @@ mod tests {
         assert_eq!(edges, [("4", Arrow::None), ("5", Arrow::None)]);
     }
 
+    fn plain(line: Shape) -> Shape {
+        Shape {
+            arrow: Arrow::None,
+            ..line
+        }
+    }
+
+    fn within(group: usize, shape: Shape) -> Shape {
+        Shape {
+            parent: Some(group),
+            ..shape
+        }
+    }
+
+    fn group(id: &str) -> Shape {
+        Shape {
+            kind: ShapeKind::Group,
+            fill: None,
+            ..blank(id, [0, 0, 500, 100])
+        }
+    }
+
+    fn edge_ids(shapes: Vec<Shape>) -> Vec<String> {
+        let found = connect(shapes);
+        let divider = |id: &String| {
+            let node = found.nodes.iter().find(|node| node.id == *id);
+            node.is_some_and(|node| node.kind == NodeKind::Divider)
+        };
+        let lines = ["attached", "loose", "arrow"].map(String::from);
+        let ids: Vec<_> = found.edges.iter().map(|edge| edge.id.clone()).collect();
+        assert!(lines.iter().all(|id| ids.contains(id) != divider(id)));
+        ids
+    }
+
+    #[test]
+    fn plain_lines_in_a_group_without_text_are_part_of_a_drawing() {
+        let shapes = |text: Shape| {
+            vec![
+                group("outer"),
+                within(0, group("inner")),
+                within(1, blank("1", [0, 0, 10, 10])),
+                within(1, blank("2", [100, 0, 10, 10])),
+                text,
+                within(
+                    1,
+                    attached(plain(line("attached", [10, 5], [100, 5])), "1", "2"),
+                ),
+                within(1, plain(line("loose", [10, 5], [100, 5]))),
+                within(1, line("arrow", [10, 5], [100, 5])),
+            ]
+        };
+        let place = [300, 50, 10, 10];
+        assert_eq!(edge_ids(shapes(boxed("text", place))), ["arrow"]);
+        assert_eq!(edge_ids(shapes(within(0, boxed("text", place)))), ["arrow"]);
+        let both = ["attached", "arrow"];
+        assert_eq!(edge_ids(shapes(within(1, boxed("text", place)))), both);
+        let table = Shape {
+            kind: ShapeKind::Table,
+            ..blank("text", place)
+        };
+        assert_eq!(edge_ids(shapes(within(1, table))), both);
+        let mut deeper = shapes(within(1, group("deeper")));
+        deeper.insert(5, within(4, boxed("text", place)));
+        assert_eq!(edge_ids(deeper), both);
+    }
+
+    #[test]
+    fn a_plain_loose_line_along_one_shape_is_a_divider() {
+        let shapes = |end| {
+            vec![
+                boxed("1", [0, 0, 100, 10]),
+                boxed("b", [200, 0, 10, 10]),
+                plain(line("loose", [0, 15], [end, 15])),
+                attached(plain(line("attached", [0, 15], [100, 15])), "1", ""),
+                line("arrow", [0, 15], [100, 15]),
+            ]
+        };
+        assert_eq!(edge_ids(shapes(100)), ["attached", "arrow"]);
+        assert_eq!(edge_ids(shapes(200)), ["loose", "attached", "arrow"]);
+    }
+
+    /// Labels of the arrows, by the ID of the arrow, between two shapes that are 300 apart.
+    fn labels(more: Vec<Shape>) -> Vec<(String, String)> {
+        let mut shapes = vec![
+            boxed("1", [0, 0, 100, 100]),
+            boxed("2", [400, 0, 100, 100]),
+            line("ab", [100, 50], [400, 50]),
+        ];
+        shapes.extend(more);
+        let found = connect(shapes);
+        assert_eq!(found.codes, []);
+        let labels = found.edges.into_iter().filter_map(|edge| {
+            let label = edge.label?;
+            assert_eq!(label.via, LabelVia::Nearby);
+            assert_eq!(label.text, format!("text {}", label.node));
+            Some((edge.id, label.node))
+        });
+        labels.collect()
+    }
+
+    fn pairs(expected: &[(&str, &str)]) -> Vec<(String, String)> {
+        let owned = |&(edge, label): &(&str, &str)| (edge.to_owned(), label.to_owned());
+        expected.iter().map(owned).collect()
+    }
+
+    #[test]
+    fn a_text_box_next_to_an_arrow_is_its_label() {
+        let on_the_line = [200, 40, 100, 20];
+        for place in [
+            on_the_line,
+            [200, 20, 100, 20],
+            [200, 60, 100, 20],
+            // Over both ends.
+            [90, 30, 320, 20],
+            [200, 5, 100, 90],
+        ] {
+            assert_eq!(
+                labels(vec![text_box("t", place)]),
+                pairs(&[("ab", "t")]),
+                "{place:?}"
+            );
+        }
+        for place in [
+            [200, 19, 100, 20],
+            [200, 61, 100, 20],
+            [200, 5, 100, 91],
+            // The center is beside the start.
+            [40, 30, 100, 20],
+        ] {
+            assert_eq!(labels(vec![text_box("t", place)]), [], "{place:?}");
+        }
+        for other in [
+            boxed("t", on_the_line),
+            Shape {
+                text: " \n".into(),
+                ..text_box("t", on_the_line)
+            },
+            Shape {
+                placeholder: Some(crate::Placeholder {
+                    kind: "body".into(),
+                    index: "1".into(),
+                }),
+                ..text_box("t", on_the_line)
+            },
+            Shape {
+                kind: ShapeKind::Table,
+                ..text_box("t", on_the_line)
+            },
+        ] {
+            assert_eq!(labels(vec![other.clone()]), [], "{other:?}");
+        }
+    }
+
+    #[test]
+    fn a_wide_text_box_has_to_be_near_the_arrow_too() {
+        let found = |y| {
+            labels(vec![
+                line("steep", [0, 500], [100, 600]),
+                text_box("t", [-200, y, 400, 20]),
+            ])
+        };
+        assert_eq!(found(610), pairs(&[("steep", "t")]));
+        assert_eq!(found(611), []);
+        // The nearest point is a corner of the text box.
+        let corner = |x| {
+            labels(vec![
+                line("steep", [0, 500], [100, 600]),
+                text_box("t", [x, 500, 40, 40]),
+            ])
+        };
+        assert_eq!(corner(54), pairs(&[("steep", "t")]));
+        assert_eq!(corner(55), []);
+    }
+
+    #[test]
+    fn a_label_can_be_turned() {
+        let turned = |place: [i64; 4], degrees: i64| Shape {
+            transform: at(place).map(|transform| Transform {
+                rotation: degrees * 60_000,
+                ..transform
+            }),
+            ..text_box("t", place)
+        };
+        // Drawn from y = -35 to 65, and from y = -61 to 39.
+        assert_eq!(
+            labels(vec![turned([200, 5, 100, 20], 90)]),
+            pairs(&[("ab", "t")])
+        );
+        assert_eq!(labels(vec![turned([200, -21, 100, 20], 90)]), []);
+        assert_eq!(
+            labels(vec![turned([200, -20, 100, 20], 90)]),
+            pairs(&[("ab", "t")])
+        );
+    }
+
+    #[test]
+    fn a_label_goes_to_the_nearest_arrow() {
+        let second = line("second", [100, 80], [400, 80]);
+        let found = labels(vec![
+            second.clone(),
+            text_box("above", [200, 25, 100, 20]),
+            text_box("between", [200, 56, 100, 20]),
+        ]);
+        assert_eq!(found, pairs(&[("ab", "above"), ("second", "between")]));
+        // Only the nearer of two text boxes.
+        let found = labels(vec![
+            text_box("far", [120, 22, 50, 20]),
+            text_box("near", [200, 24, 50, 20]),
+            text_box("same", [300, 24, 50, 20]),
+        ]);
+        assert_eq!(found, pairs(&[("ab", "near")]));
+        // The nearest arrow ends before the center of the text, so the other one does not get it.
+        let short = line("short", [100, 42], [245, 42]);
+        assert_eq!(labels(vec![short, text_box("t", [200, 30, 100, 20])]), []);
+    }
+
+    #[test]
+    fn plain_lines_need_a_stored_end_to_get_a_label() {
+        let label = || text_box("t", [200, 80, 100, 20]);
+        let below = plain(line("line", [100, 95], [400, 95]));
+        assert_eq!(labels(vec![below.clone(), label()]), []);
+        let stored = attached(below, "1", "");
+        assert_eq!(labels(vec![stored, label()]), pairs(&[("line", "t")]));
+    }
+
+    #[test]
+    fn text_that_belongs_to_something_else_is_not_a_label() {
+        let text = || text_box("7", [200, 30, 100, 20]);
+        let block_arrow = |place| Shape {
+            geometry: Some("rightArrow".into()),
+            ..blank("block", place)
+        };
+        assert_eq!(labels(vec![block_arrow([250, 10, 100, 20]), text()]), []);
+        assert_eq!(
+            labels(vec![block_arrow([250, 9, 100, 20]), text()]),
+            pairs(&[("ab", "7")])
+        );
+
+        // The heading of a panel that the arrow only crosses.
+        let panel = |place| blank("panel", place);
+        assert_eq!(labels(vec![panel([190, 20, 120, 300]), text()]), []);
+        assert_eq!(
+            labels(vec![panel([80, 20, 320, 300]), text()]),
+            pairs(&[("ab", "7")])
+        );
+        let dot = panel([245, 35, 10, 10]);
+        assert_eq!(labels(vec![text(), dot]), pairs(&[("ab", "7")]));
+        let named = boxed("panel", [190, 20, 120, 300]);
+        assert_eq!(labels(vec![named, text()]), pairs(&[("ab", "7")]));
+
+        // An arrow is attached to the text itself, so it is a node of the diagram.
+        let to_text = attached(line("to", [250, 400], [250, 50]), "", "7");
+        assert_eq!(labels(vec![text(), to_text]), []);
+    }
+
+    #[test]
+    fn a_heading_of_an_end_is_not_a_label() {
+        let shapes = |y| {
+            vec![
+                boxed("c", [100, 400, 200, 100]),
+                line("down", [200, 200], [200, 400]),
+                text_box("t", [150, y, 100, 20]),
+            ]
+        };
+        assert_eq!(labels(shapes(380)), []);
+        assert_eq!(labels(shapes(375)), []);
+        assert_eq!(labels(shapes(374)), pairs(&[("down", "t")]));
+        // Just more than half of the width, and just less.
+        let beside = |width| {
+            let mut shapes = shapes(380);
+            shapes[1] = line("down", [100, 200], [100, 400]);
+            shapes[2] = text_box("t", [30, 380, width, 20]);
+            labels(shapes)
+        };
+        assert_eq!(beside(141), []);
+        assert_eq!(beside(139), pairs(&[("down", "t")]));
+    }
+
+    #[test]
+    fn labels_stop_at_the_limit() {
+        let shapes = || {
+            vec![
+                boxed("a", [0, 0, 100, 100]),
+                line("line", [100, 50], [400, 50]),
+                text_box("t", [200, 30, 100, 20]),
+            ]
+        };
+        // The line and the text box, each with the shape, and the text box with the line.
+        let mut enough = 3;
+        let found = connect_with(shapes(), &mut enough);
+        assert_eq!((found.codes, enough), (vec![], 0));
+        assert!(found.edges[0].label.is_some());
+        let found = connect_with(shapes(), &mut 2);
+        assert_eq!(found.codes, [WarningCode::TooManyComparisons]);
+        assert!(found.edges[0].from.node.is_some() && found.edges[0].label.is_none());
+    }
+
+    #[test]
+    fn only_real_comparisons_count_towards_the_limit() {
+        let used = |lines: &[Shape]| {
+            let boxes = (0..9).map(|i| boxed(&format!("1{i}"), [i * 200, 0, 100, 100]));
+            let texts = (0..7).map(|i| text_box(&format!("2{i}"), [i * 200, 300, 100, 20]));
+            let shapes = [group("g")].into_iter().chain(boxes).chain(texts);
+            let mut left = 1000;
+            connect_with(shapes.chain(lines.iter().cloned()).collect(), &mut left);
+            1000 - left
+        };
+        assert_eq!(used(&[]), 0);
+        // The arrow with each box, and each text box with the arrow.
+        assert_eq!(used(&[line("far", [0, 900], [50, 900])]), 9 + 7);
+        // Its group already says that it is part of a drawing.
+        assert_eq!(used(&[within(0, plain(line("road", [0, 0], [0, 500])))]), 0);
+    }
+
+    #[test]
+    fn a_text_box_in_line_with_an_arrow_is_not_near_it() {
+        for step in 0..10_000 {
+            // Such as in a scaled group, where positions are not whole numbers.
+            let scale = 1.0 + f64::from(step) / 997.0;
+            let inches = |value: f64| value * 914_400.0 * scale;
+            let arrow = [[1.0, 1.0], [2.5, 1.5]].map(|point| point.map(inches));
+            // The top right corner is 0.125 inch below the end, exactly where the arrow points.
+            let text = Outline {
+                center: [2.875 - 2.0, 1.625 + 0.25].map(inches),
+                half: [2.0, 0.25].map(inches),
+                sin: 0.0,
+                cos: 1.0,
+                corners: None,
+            };
+            assert!(!text.is_near_line(arrow), "{scale}");
+        }
+    }
+
     #[test]
     fn a_line_without_a_position_keeps_its_stored_ends() {
         let found = connect(vec![
@@ -1267,8 +1793,9 @@ mod tests {
                 prop_assert_eq!(end.node.is_none(), end.via == EndVia::Unresolved);
                 prop_assert_eq!(end.candidates.first(), end.node.as_ref().filter(|_| end.via == EndVia::Snapped));
             }
-            for node in &found.nodes {
-                prop_assert!(node.label.iter().all(|label| exists(&label.node)));
+            let labels = found.nodes.iter().filter_map(|node| node.label.as_ref());
+            for label in labels.chain(found.edges.iter().filter_map(|edge| edge.label.as_ref())) {
+                prop_assert!(exists(&label.node));
             }
         }
 

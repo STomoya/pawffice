@@ -379,9 +379,6 @@ impl Matcher<'_> {
     fn block_arrow(&mut self, index: usize, frame: &Frame, ids: &[String]) -> Option<Edge> {
         let shape = self.drawing.shapes.get(index)?;
         let ends = shape.block_arrow_ends()?;
-        if !self.drawing.is_visible(shape) || !self.may_compare(self.targets.len()) {
-            return None;
-        }
         let outline = Outline::new(frame, None);
         let half = outline.half.map(f64::abs);
         let is_upright = ends[0][0] == 0.0;
@@ -389,6 +386,10 @@ impl Matcher<'_> {
             true => (2.0 * half[1], 2.0 * half[0]),
             false => (2.0 * half[0], 2.0 * half[1]),
         };
+        if !self.drawing.is_visible(shape) || length <= 0.0 || !self.may_compare(self.targets.len())
+        {
+            return None;
+        }
         let [tail, head] = ends.map(|end| outline.point(end));
         let forward = zip2(tail, head).map(|(tail, head)| (head - tail) / length);
         let ahead = |point, direction| {
@@ -447,7 +448,10 @@ impl Matcher<'_> {
         let pointer = shape.pointer.filter(|_| shape.kind == ShapeKind::Shape)?;
         let bubble = Outline::new(frame, shape.geometry.as_deref());
         let tip = bubble.point(pointer.map(|side| side as f64 / 50_000.0));
-        if bubble.contains(tip) || !self.may_compare(self.targets.len()) {
+        if !self.drawing.is_visible(shape)
+            || bubble.contains(tip)
+            || !self.may_compare(self.targets.len())
+        {
             return None;
         }
         let (mut found, mut behind) = (Vec::new(), Vec::new());
@@ -1936,8 +1940,14 @@ mod tests {
             ..arrow
         };
         assert_eq!(implied(shapes(picture)), [""; 0]);
-        let flat = preset("rightArrow", "arrow", [110, 30, 0, 40]);
-        assert_eq!(implied(shapes(flat)), [""; 0]);
+        let flat = |geometry| shapes(preset(geometry, "arrow", [110, 30, 0, 40]));
+        assert_eq!(implied(flat("rightArrow")), [""; 0]);
+        let used = |shapes| {
+            let mut left = 1_000;
+            connect_with(shapes, &mut left);
+            1_000 - left
+        };
+        assert_eq!(used(flat("rightArrow")), used(flat("rect")));
     }
 
     /// The pointer ends at this point.
@@ -1994,6 +2004,12 @@ mod tests {
         let at = |point, target| implied(vec![target, bubble(place, point)]);
         assert_eq!(at([110, 50], boxed("a", [0, 0, 100, 100])), ["bubble > a"]);
         assert_eq!(at([111, 50], boxed("a", [0, 0, 100, 100])), [""; 0]);
+        let hidden = Shape {
+            fill: Some(Fill::None),
+            ..bubble(place, [50, 50])
+        };
+        let shapes = vec![boxed("a", [0, 0, 100, 100]), hidden];
+        assert_eq!(implied(shapes), [""; 0]);
         assert_eq!(at([50, 50], text_box("a", [0, 0, 100, 100])), [""; 0]);
         let other = Shape {
             id: "a".into(),

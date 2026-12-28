@@ -414,7 +414,11 @@ expression: page
       "kind": "connects",
       "origin": "connector",
       "arrow": "forward",
-      "label": null,
+      "label": {
+        "text": "部分利用\n拡張",
+        "node": "s8/51",
+        "via": "nearby"
+      },
       "from": {
         "node": "s8/35",
         "via": "attached",

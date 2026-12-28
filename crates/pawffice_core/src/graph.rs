@@ -122,7 +122,10 @@ pub struct Label {
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum LabelVia {
+    /// The text box is drawn on top of the shape that it names.
     Overlap,
+    /// Guessed: the text box is next to the arrow, or on it.
+    Nearby,
 }
 
 /// A merged cell appears once, at its top-left position, and the positions it covers are left out.

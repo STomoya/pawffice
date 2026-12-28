@@ -543,6 +543,19 @@ expression: page
       ]
     },
     {
+      "id": "s45/46",
+      "kind": "divider",
+      "geometry": "line",
+      "text": "",
+      "parent": "s45/43",
+      "bbox": [
+        5100232,
+        5324094,
+        688034,
+        166772
+      ]
+    },
+    {
       "id": "s45/47",
       "kind": "shape",
       "geometry": null,
@@ -556,6 +569,97 @@ expression: page
       ]
     },
     {
+      "id": "s45/48",
+      "kind": "divider",
+      "geometry": "line",
+      "text": "",
+      "parent": "s45/43",
+      "bbox": [
+        5783834,
+        5123603,
+        84903,
+        200131
+      ]
+    },
+    {
+      "id": "s45/49",
+      "kind": "divider",
+      "geometry": "line",
+      "text": "",
+      "parent": "s45/43",
+      "bbox": [
+        5624911,
+        5507155,
+        66218,
+        237897
+      ]
+    },
+    {
+      "id": "s45/50",
+      "kind": "divider",
+      "geometry": "line",
+      "text": "",
+      "parent": "s45/43",
+      "bbox": [
+        6159668,
+        5259824,
+        528983,
+        39824
+      ]
+    },
+    {
+      "id": "s45/51",
+      "kind": "divider",
+      "geometry": "line",
+      "text": "",
+      "parent": "s45/43",
+      "bbox": [
+        6424160,
+        5143108,
+        27477,
+        137350
+      ]
+    },
+    {
+      "id": "s45/52",
+      "kind": "divider",
+      "geometry": "line",
+      "text": "",
+      "parent": "s45/43",
+      "bbox": [
+        6227318,
+        5506228,
+        478719,
+        209089
+      ]
+    },
+    {
+      "id": "s45/53",
+      "kind": "divider",
+      "geometry": "line",
+      "text": "",
+      "parent": "s45/43",
+      "bbox": [
+        6065300,
+        5654319,
+        184923,
+        274812
+      ]
+    },
+    {
+      "id": "s45/54",
+      "kind": "divider",
+      "geometry": "line",
+      "text": "",
+      "parent": "s45/43",
+      "bbox": [
+        5095800,
+        5324455,
+        688034,
+        166051
+      ]
+    },
+    {
       "id": "s45/55",
       "kind": "shape",
       "geometry": null,
@@ -566,6 +670,84 @@ expression: page
         5300369,
         536189,
         352762
+      ]
+    },
+    {
+      "id": "s45/56",
+      "kind": "divider",
+      "geometry": "line",
+      "text": "",
+      "parent": "s45/43",
+      "bbox": [
+        5783834,
+        5124324,
+        84903,
+        200131
+      ]
+    },
+    {
+      "id": "s45/57",
+      "kind": "divider",
+      "geometry": "line",
+      "text": "",
+      "parent": "s45/43",
+      "bbox": [
+        5624911,
+        5507875,
+        66218,
+        237898
+      ]
+    },
+    {
+      "id": "s45/58",
+      "kind": "divider",
+      "geometry": "line",
+      "text": "",
+      "parent": "s45/43",
+      "bbox": [
+        6159668,
+        5258573,
+        528983,
+        41796
+      ]
+    },
+    {
+      "id": "s45/59",
+      "kind": "divider",
+      "geometry": "line",
+      "text": "",
+      "parent": "s45/43",
+      "bbox": [
+        6424160,
+        5143111,
+        27477,
+        137347
+      ]
+    },
+    {
+      "id": "s45/60",
+      "kind": "divider",
+      "geometry": "line",
+      "text": "",
+      "parent": "s45/43",
+      "bbox": [
+        6227318,
+        5506949,
+        478719,
+        208781
+      ]
+    },
+    {
+      "id": "s45/61",
+      "kind": "divider",
+      "geometry": "line",
+      "text": "",
+      "parent": "s45/43",
+      "bbox": [
+        6065300,
+        5654319,
+        184923,
+        275798
       ]
     },
     {
@@ -751,7 +933,11 @@ expression: page
       "kind": "connects",
       "origin": "connector",
       "arrow": "forward",
-      "label": null,
+      "label": {
+        "text": "住所文字列",
+        "node": "s45/19",
+        "via": "nearby"
+      },
       "from": {
         "node": "s45/2",
         "via": "snapped",
@@ -781,7 +967,11 @@ expression: page
       "kind": "connects",
       "origin": "connector",
       "arrow": "forward",
-      "label": null,
+      "label": {
+        "text": "突合",
+        "node": "s45/22",
+        "via": "nearby"
+      },
       "from": {
         "node": "s45/6",
         "via": "snapped",
@@ -831,367 +1021,6 @@ expression: page
         ],
         "candidates": [
           "s45/23"
-        ]
-      }
-    },
-    {
-      "id": "s45/46",
-      "kind": "connects",
-      "origin": "connector",
-      "arrow": "none",
-      "label": null,
-      "from": {
-        "node": null,
-        "via": "unresolved",
-        "point": [
-          5100232,
-          5490867
-        ]
-      },
-      "to": {
-        "node": "s45/55",
-        "via": "snapped",
-        "point": [
-          5788266,
-          5324094
-        ],
-        "candidates": [
-          "s45/55",
-          "s45/47",
-          "s45/65"
-        ]
-      }
-    },
-    {
-      "id": "s45/48",
-      "kind": "connects",
-      "origin": "connector",
-      "arrow": "none",
-      "label": null,
-      "from": {
-        "node": "s45/47",
-        "via": "attached",
-        "point": [
-          5783834,
-          5323734
-        ]
-      },
-      "to": {
-        "node": null,
-        "via": "unresolved",
-        "point": [
-          5868738,
-          5123603
-        ]
-      }
-    },
-    {
-      "id": "s45/49",
-      "kind": "connects",
-      "origin": "connector",
-      "arrow": "none",
-      "label": null,
-      "from": {
-        "node": "s45/45",
-        "via": "snapped",
-        "point": [
-          5624911,
-          5745052
-        ],
-        "candidates": [
-          "s45/45"
-        ]
-      },
-      "to": {
-        "node": "s45/47",
-        "via": "attached",
-        "point": [
-          5691129,
-          5507155
-        ]
-      }
-    },
-    {
-      "id": "s45/50",
-      "kind": "connects",
-      "origin": "connector",
-      "arrow": "none",
-      "label": null,
-      "from": {
-        "node": "s45/47",
-        "via": "attached",
-        "point": [
-          6159668,
-          5299648
-        ]
-      },
-      "to": {
-        "node": null,
-        "via": "unresolved",
-        "point": [
-          6688651,
-          5259824
-        ]
-      }
-    },
-    {
-      "id": "s45/51",
-      "kind": "connects",
-      "origin": "connector",
-      "arrow": "none",
-      "label": null,
-      "from": {
-        "node": "s45/45",
-        "via": "snapped",
-        "point": [
-          6424160,
-          5280458
-        ],
-        "candidates": [
-          "s45/45",
-          "s45/63",
-          "s45/67"
-        ]
-      },
-      "to": {
-        "node": "s45/45",
-        "via": "snapped",
-        "point": [
-          6451636,
-          5143108
-        ],
-        "candidates": [
-          "s45/45"
-        ]
-      }
-    },
-    {
-      "id": "s45/52",
-      "kind": "connects",
-      "origin": "connector",
-      "arrow": "none",
-      "label": null,
-      "from": {
-        "node": "s45/47",
-        "via": "attached",
-        "point": [
-          6227318,
-          5506228
-        ]
-      },
-      "to": {
-        "node": "s45/62",
-        "via": "snapped",
-        "point": [
-          6706037,
-          5715317
-        ],
-        "candidates": [
-          "s45/62"
-        ]
-      }
-    },
-    {
-      "id": "s45/53",
-      "kind": "connects",
-      "origin": "connector",
-      "arrow": "none",
-      "label": null,
-      "from": {
-        "node": "s45/47",
-        "via": "attached",
-        "point": [
-          6065300,
-          5654319
-        ]
-      },
-      "to": {
-        "node": "s45/66",
-        "via": "snapped",
-        "point": [
-          6250223,
-          5929131
-        ],
-        "candidates": [
-          "s45/66"
-        ]
-      }
-    },
-    {
-      "id": "s45/54",
-      "kind": "connects",
-      "origin": "connector",
-      "arrow": "none",
-      "label": null,
-      "from": {
-        "node": "s45/45",
-        "via": "attached",
-        "point": [
-          5095800,
-          5490507
-        ]
-      },
-      "to": {
-        "node": "s45/55",
-        "via": "attached",
-        "point": [
-          5783834,
-          5324455
-        ]
-      }
-    },
-    {
-      "id": "s45/56",
-      "kind": "connects",
-      "origin": "connector",
-      "arrow": "none",
-      "label": null,
-      "from": {
-        "node": "s45/55",
-        "via": "attached",
-        "point": [
-          5783834,
-          5324455
-        ]
-      },
-      "to": {
-        "node": null,
-        "via": "unresolved",
-        "point": [
-          5868738,
-          5124324
-        ]
-      }
-    },
-    {
-      "id": "s45/57",
-      "kind": "connects",
-      "origin": "connector",
-      "arrow": "none",
-      "label": null,
-      "from": {
-        "node": "s45/45",
-        "via": "snapped",
-        "point": [
-          5624911,
-          5745773
-        ],
-        "candidates": [
-          "s45/45"
-        ]
-      },
-      "to": {
-        "node": "s45/55",
-        "via": "attached",
-        "point": [
-          5691129,
-          5507875
-        ]
-      }
-    },
-    {
-      "id": "s45/58",
-      "kind": "connects",
-      "origin": "connector",
-      "arrow": "none",
-      "label": null,
-      "from": {
-        "node": "s45/55",
-        "via": "attached",
-        "point": [
-          6159668,
-          5300369
-        ]
-      },
-      "to": {
-        "node": null,
-        "via": "unresolved",
-        "point": [
-          6688651,
-          5258573
-        ]
-      }
-    },
-    {
-      "id": "s45/59",
-      "kind": "connects",
-      "origin": "connector",
-      "arrow": "none",
-      "label": null,
-      "from": {
-        "node": "s45/45",
-        "via": "snapped",
-        "point": [
-          6424160,
-          5280458
-        ],
-        "candidates": [
-          "s45/45",
-          "s45/63",
-          "s45/67"
-        ]
-      },
-      "to": {
-        "node": "s45/45",
-        "via": "snapped",
-        "point": [
-          6451636,
-          5143111
-        ],
-        "candidates": [
-          "s45/45"
-        ]
-      }
-    },
-    {
-      "id": "s45/60",
-      "kind": "connects",
-      "origin": "connector",
-      "arrow": "none",
-      "label": null,
-      "from": {
-        "node": "s45/55",
-        "via": "attached",
-        "point": [
-          6227318,
-          5506949
-        ]
-      },
-      "to": {
-        "node": "s45/62",
-        "via": "snapped",
-        "point": [
-          6706037,
-          5715730
-        ],
-        "candidates": [
-          "s45/62"
-        ]
-      }
-    },
-    {
-      "id": "s45/61",
-      "kind": "connects",
-      "origin": "connector",
-      "arrow": "none",
-      "label": null,
-      "from": {
-        "node": "s45/47",
-        "via": "attached",
-        "point": [
-          6065300,
-          5654319
-        ]
-      },
-      "to": {
-        "node": "s45/66",
-        "via": "snapped",
-        "point": [
-          6250223,
-          5930117
-        ],
-        "candidates": [
-          "s45/66"
         ]
       }
     },

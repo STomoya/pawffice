@@ -28,11 +28,15 @@ const DRAFT_EXAMPLE: &str = r#"{
         "label": { "text": "プラットフォーム", "node": "s11/14", "via": "overlap" } },
       { "id": "s11/14", "kind": "shape", "geometry": "flowChartProcess",
         "text": "プラットフォーム", "parent": null,
-        "bbox": [9037486, 4141206, 1281875, 479764] }
+        "bbox": [9037486, 4141206, 1281875, 479764] },
+      { "id": "s11/145", "kind": "shape", "geometry": "rect",
+        "text": "参照", "parent": null,
+        "bbox": [8741739, 4034629, 437890, 261818] }
     ],
     "edges": [
       { "id": "s11/93", "kind": "connects", "origin": "connector",
-        "arrow": "both", "label": null,
+        "arrow": "both",
+        "label": { "text": "参照", "node": "s11/145", "via": "nearby" },
         "from": { "node": "s11/58", "via": "attached", "point": [8784967, 4383912] },
         "to":   { "node": "s11/7", "via": "snapped", "point": [9561268, 4392783],
                   "candidates": ["s11/7"] } }
@@ -141,7 +145,7 @@ fn names_of_all_values() {
         "column", "bar", "line", "area", "pie", "doughnut", "scatter", "bubble", "radar", "stock",
         "surface",
     ]);
-    assert_names::<LabelVia>(&["overlap"]);
+    assert_names::<LabelVia>(&["overlap", "nearby"]);
     assert_names::<WarningCode>(&[
         "part_missing",
         "part_unreadable",

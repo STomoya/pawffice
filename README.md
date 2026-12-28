@@ -14,6 +14,15 @@ for diagram in graph.to_mermaid():
     print(diagram.page, diagram.text)
 ```
 
+The same from the command line, for now built from this repository with `cargo install --path crates/pawffice_cli`:
+
+```sh
+pawffice slides.pptx --pages 8,11 > graph.json
+pawffice slides.pptx --pages 8 --format mermaid
+```
+
+Warnings go to stderr. The exit code is 0 on success, 1 when the file cannot be read and 2 on wrong usage.
+
 Each end of an arrow says how its shape was found: `attached` when the file stores the connection, `snapped` when it is a guess from the position, and `unresolved` when no shape is close enough.
 
 ## Development

@@ -34,6 +34,8 @@ pub struct Shape {
     pub rows: Option<Vec<Vec<Cell>>>,
     /// Only for pictures: ID of the relationship to the image file.
     pub image: Option<String>,
+    /// Only for charts: ID of the relationship to the part with its data.
+    pub chart: Option<String>,
     /// `None` when the shape does not say. A placeholder can then take it from its layout.
     pub fill: Option<Fill>,
     /// Also `None` when the shape does not say.
@@ -274,6 +276,10 @@ impl Shape {
                         self.rows = Some(rows);
                         continue;
                     }
+                    if self.kind == ShapeKind::Chart {
+                        self.chart = read_chart_link(reader)?;
+                        continue;
+                    }
                 }
                 _ => {}
             }
@@ -314,7 +320,7 @@ impl Shape {
 }
 
 /// Goes by local names only, so that it also finds the text of equations.
-fn read_text(reader: &mut XmlReader) -> Result<(String, Vec<TextRange>), Warning> {
+pub(crate) fn read_text(reader: &mut XmlReader) -> Result<(String, Vec<TextRange>), Warning> {
     let (mut text, mut ranges) = (String::new(), Vec::<TextRange>::new());
     let mut depth = 0;
     let mut length = 0;
@@ -381,6 +387,24 @@ fn read_text(reader: &mut XmlReader) -> Result<(String, Vec<TextRange>), Warning
         text.clear();
     }
     Ok((text, ranges))
+}
+
+/// ID of the relationship to the data. `reader` is inside the element around the link.
+fn read_chart_link(reader: &mut XmlReader) -> Result<Option<String>, Warning> {
+    let mut link = None;
+    while let Some(event) = reader.next_event()? {
+        match event {
+            XmlEvent::Start(element) => {
+                if link.is_none() && element.local_name().as_ref() == "chart" {
+                    link = prefixed_attribute(&element, "id");
+                }
+                reader.skip_element()?;
+            }
+            XmlEvent::End => break,
+            XmlEvent::Text(_) => {}
+        }
+    }
+    Ok(link)
 }
 
 /// The rows of a table, and whether all of them were read. `reader` is inside the element around it.
@@ -788,6 +812,27 @@ mod tests {
             "<p:graphicFrame><a:graphic><a:graphicData uri='x/ole'/></a:graphic></p:graphicFrame>",
         );
         assert_eq!(object.fill, Some(Fill::Own));
+    }
+
+    #[test]
+    fn a_chart_has_a_link_to_its_data() {
+        let frame = |content: &str| {
+            one(&format!(
+                "<p:graphicFrame><a:graphic><a:graphicData uri='x/chart'>{content}</a:graphicData>\
+                 </a:graphic></p:graphicFrame>"
+            ))
+        };
+        let chart = frame("<c:chart id='no' r:id='rId3'/><c:chart r:id='rId4'/>");
+        assert_eq!(
+            (chart.kind, chart.chart.as_deref()),
+            (ShapeKind::Chart, Some("rId3"))
+        );
+        assert_eq!(
+            frame("<x:other><c:chart r:id='rId3'/></x:other>").chart,
+            None
+        );
+        let shape = one(&sp("1", "<p:spPr><c:chart r:id='rId3'/></p:spPr>"));
+        assert_eq!(shape.chart, None);
     }
 
     #[test]

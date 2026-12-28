@@ -1,8 +1,8 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Seek};
 
 use pawffice_core::{
-    Drawing, Page, PageKind, Relationships, Shape, ShapeKind, Warning, WarningCode,
+    Chart, Drawing, NodeKind, Page, PageKind, Relationships, Shape, ShapeKind, Warning, WarningCode,
 };
 
 use crate::layout::{Part, Parts, exceeds_total_size};
@@ -35,6 +35,7 @@ pub(crate) fn read<R: Read + Seek>(
     });
     let mut images = Images::default();
     let mut notes = None;
+    let mut charts = Vec::new();
     match parts.relationships(part) {
         Ok(links) => {
             if needs_layout
@@ -51,17 +52,25 @@ pub(crate) fn read<R: Read + Seek>(
             {
                 notes = read_notes(parts, part, &mut drawing.warnings);
             }
+            charts = read_charts(parts, &mut drawing, &links, part);
         }
         // A slide that links to nothing needs no such part.
         Err(warning) => {
-            let has_images = drawing.shapes.iter().any(|shape| shape.image.is_some());
-            if needs_layout || has_images || warning.code != WarningCode::PartMissing {
+            let has_links = drawing
+                .shapes
+                .iter()
+                .any(|shape| shape.image.is_some() || shape.chart.is_some());
+            if needs_layout || has_links || warning.code != WarningCode::PartMissing {
                 drawing.warnings.push(warning);
             }
         }
     }
     let ids = ids(index, &drawing.shapes);
-    let (nodes, edges) = drawing.connect(part, &ids, &mut parts.comparisons_left);
+    let (mut nodes, edges) = drawing.connect(part, &ids, &mut parts.comparisons_left);
+    let chart_nodes = nodes.iter_mut().filter(|node| node.kind == NodeKind::Chart);
+    for (node, chart) in chart_nodes.zip(charts) {
+        node.chart = chart;
+    }
     let page = Page {
         kind: PageKind::Slide,
         index,
@@ -111,6 +120,57 @@ fn find_images(drawing: &mut Drawing, links: &Relationships, part: &str) -> Imag
         });
     }
     images
+}
+
+/// The data of each chart on the page.
+fn read_charts<R: Read + Seek>(
+    parts: &mut Parts<R>,
+    drawing: &mut Drawing,
+    links: &Relationships,
+    part: &str,
+) -> Vec<Option<Chart>> {
+    let mut charts = Vec::new();
+    let mut warnings = Vec::new();
+    let mut stop = exceeds_total_size(parts.warnings.iter().chain(&drawing.warnings));
+    let mut known: BTreeSet<(&str, WarningCode)> = BTreeSet::new();
+    let mut missing: BTreeSet<&str> = BTreeSet::new();
+    let shapes = drawing
+        .shapes
+        .iter()
+        .filter(|shape| shape.kind == ShapeKind::Chart);
+    for shape in shapes {
+        charts.push(None);
+        let Some(id) = &shape.chart else {
+            continue;
+        };
+        let Some(link) = links.get(id) else {
+            missing.insert(id);
+            continue;
+        };
+        // Newer types, such as waterfall charts, have another format and another kind of link.
+        // Parts outside the file are never opened.
+        let (Some(part), "chart", false) = (link.part.as_deref(), &*link.kind, stop) else {
+            continue;
+        };
+        let mut new = Vec::new();
+        let chart = parts.chart(part, &mut new);
+        stop = exceeds_total_size(&new);
+        // Many charts can share a part, which should not give the same warning each time.
+        new.retain(|warning| known.insert((part, warning.code)));
+        warnings.append(&mut new);
+        if let Some(last) = charts.last_mut() {
+            *last = chart;
+        }
+    }
+    drawing.warnings.append(&mut warnings);
+    if !missing.is_empty() {
+        drawing.warnings.push(Warning {
+            code: WarningCode::PartMissing,
+            message: format!("{} charts are not linked to a file", missing.len()),
+            part: Some(part.to_owned()),
+        });
+    }
+    charts
 }
 
 /// The page of the notes also has other shapes, such as a small picture of the slide.

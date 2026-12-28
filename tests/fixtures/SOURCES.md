@@ -73,3 +73,24 @@ The `seed_*` files in `fuzz/corpus/` are partly made from this deck too, and the
 - **Notice:** Apache POI, Copyright 2003-2026 The Apache Software Foundation. This product includes software developed at The Apache Software Foundation (<https://www.apache.org/>).
 - **Changes:** none
 - **SHA-256:** `bfb4b2f07c9233afd2f32aa5781d849d0c7d225bf03721a10becf487b481d828`
+
+## cht-category-access.pptx
+
+- **From:** python-pptx, <https://github.com/scanny/python-pptx>, `features/steps/test_files/cht-category-access.pptx` at commit `278b47b1dedd5b46ee84c286e77cdfb0bf4594be`
+- **License:** MIT, the license of the repository. The notice is the same as for `tbl-cell.pptx`.
+- **Changes:** none
+- **SHA-256:** `320d242ed8ac66a6db8e4a81da74e006d862611b2da5b181cc41755e6f3b6659`
+
+## cht-series.pptx
+
+- **From:** python-pptx, <https://github.com/scanny/python-pptx>, `features/steps/test_files/cht-series.pptx` at commit `278b47b1dedd5b46ee84c286e77cdfb0bf4594be`
+- **License:** MIT, the license of the repository. The notice is the same as for `tbl-cell.pptx`.
+- **Changes:** none
+- **SHA-256:** `b0aafc22914d65e712d9e33cca1677e15f61595fd5a70609ae6feda64159448d`
+
+## pptx_chart.pptx
+
+- **From:** Docling, <https://github.com/docling-project/docling>, `tests/data/pptx/sources/pptx_chart.pptx` at commit `168a5cba42d953604ff1c2fd7c6fe6e848e0efcb`
+- **License:** MIT, the license of the repository. The notice is the same as for `powerpoint_sample.pptx`.
+- **Changes:** none
+- **SHA-256:** `c0bd75bbf8ac10380bc2c3bedd752564ef82030a587f85ca5235060edaf918dd`

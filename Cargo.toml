@@ -20,7 +20,8 @@ proptest = "1.12.0"
 pyo3 = { version = "0.30.1", features = ["abi3-py311"] }
 quick-xml = "0.43.0"
 serde = { version = "1.0.230", features = ["derive"] }
-serde_json = "1.0.157"
+# Without float_roundtrip, a graph read back from its JSON can differ in the last digit of a value.
+serde_json = { version = "1.0.157", features = ["float_roundtrip"] }
 sha2 = "0.11.3"
 thiserror = "2.0.24"
 # Exact, because pawffice_core counts the entries through zip's unstable API.

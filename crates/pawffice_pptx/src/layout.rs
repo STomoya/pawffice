@@ -3,8 +3,8 @@ use std::io::{Read, Seek};
 use std::rc::Rc;
 
 use pawffice_core::{
-    Drawing, Limits, Package, Placeholder, Relationships, Shape, Warning, WarningCode, XmlEvent,
-    XmlReader, attribute,
+    Chart, Drawing, Limits, Package, Placeholder, Relationships, Shape, Warning, WarningCode,
+    XmlEvent, XmlReader, attribute,
 };
 
 /// Reads the parts that hold a drawing, and remembers the layouts and masters.
@@ -60,13 +60,7 @@ impl<R: Read + Seek> Parts<R> {
             Some(XmlEvent::Start(element)) if element.local_name().as_ref() == root => {
                 matches!(attribute(&element, "show").as_deref(), Some("0" | "false"))
             }
-            _ => {
-                return Err(Warning {
-                    code: WarningCode::XmlMalformed,
-                    message: format!("the part is not a {root}"),
-                    part: Some(part.to_owned()),
-                });
-            }
+            _ => return Err(wrong_root(part, root)),
         };
         let mut drawing = Drawing::default();
         while let Some(event) = reader.next_event()? {
@@ -82,6 +76,40 @@ impl<R: Read + Seek> Parts<R> {
         drawing.warnings.extend(reader.into_warnings());
         self.shapes_left = self.shapes_left.saturating_sub(drawing.size());
         Ok(Part { hidden, drawing })
+    }
+
+    /// `None` when the part cannot be read. Adds the problems to `warnings`.
+    pub(crate) fn chart(&mut self, part: &str, warnings: &mut Vec<Warning>) -> Option<Chart> {
+        match self.read_chart(part, warnings) {
+            Ok(chart) => Some(chart),
+            Err(warning) => {
+                warnings.push(warning);
+                None
+            }
+        }
+    }
+
+    fn read_chart(&mut self, part: &str, warnings: &mut Vec<Warning>) -> Result<Chart, Warning> {
+        let xml = self.package.read_xml(part)?;
+        let mut reader = XmlReader::new(part, &xml, &self.limits);
+        let root = reader.next_event()?;
+        if !matches!(&root, Some(XmlEvent::Start(root)) if root.local_name().as_ref() == "chartSpace")
+        {
+            return Err(wrong_root(part, "chartSpace"));
+        }
+        let limit = self.limits.shapes.min(self.shapes_left);
+        let mut left = limit;
+        let (chart, is_complete) = Chart::read(&mut reader, &mut left)?;
+        self.shapes_left -= limit - left;
+        if !is_complete {
+            warnings.push(Warning {
+                code: WarningCode::TooManyShapes,
+                message: format!("only the first {limit} values and categories were read"),
+                part: Some(part.to_owned()),
+            });
+        }
+        warnings.extend(reader.into_warnings());
+        Ok(chart)
     }
 
     pub(crate) fn relationships(&mut self, source: &str) -> Result<Relationships, Warning> {
@@ -164,6 +192,14 @@ impl Layout {
             shape.fill = shape.fill.or(source.fill);
             shape.border = shape.border.or(source.border);
         }
+    }
+}
+
+fn wrong_root(part: &str, root: &str) -> Warning {
+    Warning {
+        code: WarningCode::XmlMalformed,
+        message: format!("the part is not a {root}"),
+        part: Some(part.to_owned()),
     }
 }
 

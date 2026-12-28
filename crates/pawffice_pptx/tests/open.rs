@@ -536,6 +536,7 @@ fn nodes_of_a_slide() {
         label: None,
         rows: None,
         image_hash: None,
+        chart: None,
     };
     let inner = Node {
         id: "s2/9".into(),
@@ -1341,4 +1342,231 @@ fn nothing_more_is_read_after_the_total_size_limit() {
     let graph = read_bytes(&pack(&parts), &options).unwrap();
     assert_eq!(codes(&graph.warnings), [WarningCode::TotalSizeExceeded]);
     assert_eq!(hashes(&graph.pages[0]), [None]);
+}
+
+fn chart(id: &str) -> String {
+    format!(
+        "<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id=\"5\"/></p:nvGraphicFramePr><p:xfrm><a:off x=\"1\" y=\"2\"/><a:ext cx=\"3\" cy=\"4\"/></p:xfrm><a:graphic><a:graphicData uri=\"x/chart\"><c:chart r:id=\"{id}\"/></a:graphicData></a:graphic></p:graphicFrame>"
+    )
+}
+
+fn chart_part(values: &[u32]) -> String {
+    let points: String = values
+        .iter()
+        .enumerate()
+        .map(|(index, value)| format!("<c:pt idx=\"{index}\"><c:v>{value}</c:v></c:pt>"))
+        .collect();
+    format!(
+        "<c:chartSpace><c:chart><c:plotArea><c:pieChart><c:ser><c:val><c:numLit>{points}</c:numLit></c:val></c:ser></c:pieChart></c:plotArea></c:chart></c:chartSpace>"
+    )
+}
+
+/// The values of each chart on the page. All charts here have one series.
+fn chart_values(page: &pawffice_core::Page) -> Vec<Option<Vec<u32>>> {
+    page.nodes
+        .iter()
+        .filter(|node| node.kind == NodeKind::Chart)
+        .map(|node| {
+            let series = &node.chart.as_ref()?.series[0];
+            Some(
+                series
+                    .values
+                    .iter()
+                    .map(|value| value.unwrap() as u32)
+                    .collect(),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn charts_have_the_data_of_their_part() {
+    // A connector and a shape in between, so that nodes and shapes do not line up.
+    let content =
+        slide(&(ARROW.to_owned() + &chart("rId1") + &shape("x", "", "a") + &chart("rId2")));
+    let mut parts = deck(&[&content, &slide(&chart("rId1"))]);
+    let links = [
+        ("rId1", "chart", "../charts/a.xml"),
+        ("rId2", "chart", "/ppt/charts/b.xml"),
+    ];
+    link(&mut parts, 2, &links);
+    link(&mut parts, 1, &links);
+    parts.push(("ppt/charts/a.xml".into(), chart_part(&[1, 2])));
+    parts.push(("ppt/charts/b.xml".into(), chart_part(&[3])));
+    let graph = read(&parts);
+    assert_eq!(
+        chart_values(&graph.pages[0]),
+        [Some(vec![1, 2]), Some(vec![3])]
+    );
+    assert_eq!(chart_values(&graph.pages[1]), [Some(vec![1, 2])]);
+    assert!(graph.pages.iter().all(|page| page.warnings.is_empty()));
+    let others = graph.pages[0]
+        .nodes
+        .iter()
+        .filter(|node| node.kind != NodeKind::Chart);
+    assert!(others.into_iter().all(|node| node.chart.is_none()));
+}
+
+#[test]
+fn charts_without_usable_data_are_kept() {
+    let ids = [
+        "rId1", "rId1", "rId2", "rId3", "rId4", "rId5", "rId8", "rId8", "rId9", "rId6",
+    ];
+    let mut parts = deck(&[&slide(&ids.map(chart).concat())]);
+    link(
+        &mut parts,
+        1,
+        &[
+            ("rId1", "chart", "../charts/none.xml"),
+            ("rId2", "chart", "/ppt/charts/none.xml"),
+            ("rId3", "chart", "../charts/wrong.xml"),
+            ("rId4", "chartEx", "../charts/new.xml"),
+            (
+                "rId5",
+                "chart",
+                "https://example.com/c.xml\" TargetMode=\"External",
+            ),
+            ("rId6", "chart", "../charts/a.xml"),
+        ],
+    );
+    parts.push(("ppt/charts/wrong.xml".into(), slide("")));
+    parts.push(("ppt/charts/new.xml".into(), chart_part(&[1])));
+    parts.push(("ppt/charts/a.xml".into(), chart_part(&[7])));
+    let page = &read(&parts).pages[0];
+    let mut expected = vec![None; 9];
+    expected.push(Some(vec![7]));
+    assert_eq!(chart_values(page), expected);
+    let warnings: Vec<_> = page
+        .warnings
+        .iter()
+        .map(|warning| (warning.code, warning.part.as_deref().unwrap()))
+        .collect();
+    assert_eq!(
+        warnings,
+        [
+            (WarningCode::PartMissing, "ppt/charts/none.xml"),
+            (WarningCode::XmlMalformed, "ppt/charts/wrong.xml"),
+            (WarningCode::PartMissing, "ppt/slides/part1.xml"),
+        ]
+    );
+    assert!(page.warnings[2].message.starts_with("2 charts"));
+
+    let page = &read(&deck(&[&slide(&chart("rId1"))])).pages[0];
+    assert_eq!(chart_values(page), [None]);
+    assert_eq!(codes(&page.warnings), [WarningCode::PartMissing]);
+}
+
+#[test]
+fn values_of_charts_count_towards_the_shapes_of_all_slides() {
+    let slides = [
+        slide(&(chart("rId1") + &chart("rId1"))),
+        slide(&chart("rId1")),
+        slide(""),
+    ];
+    let mut parts = deck(&slides.each_ref().map(|slide| &**slide));
+    for slide in [3, 2] {
+        link(&mut parts, slide, &[("rId1", "chart", "../charts/a.xml")]);
+    }
+    parts.push(("ppt/charts/a.xml".into(), chart_part(&[1, 2, 3])));
+    let read = |shapes, total_shapes| {
+        let limits = Limits {
+            shapes,
+            total_shapes,
+            ..Limits::default()
+        };
+        let options = Options {
+            limits,
+            ..Options::default()
+        };
+        read_bytes(&pack(&parts), &options).unwrap()
+    };
+    let all = Some(vec![1, 2, 3]);
+    // Three nodes, and four for each chart.
+    let graph = read(100, 15);
+    assert_eq!(chart_values(&graph.pages[0]), [all.clone(), all.clone()]);
+    assert_eq!(chart_values(&graph.pages[1]), std::slice::from_ref(&all));
+    assert!(graph.pages.iter().all(|page| page.warnings.is_empty()));
+    let graph = read(100, 14);
+    assert_eq!(chart_values(&graph.pages[1]), [Some(vec![1, 2])]);
+    assert_eq!(
+        codes(&graph.pages[1].warnings),
+        [WarningCode::TooManyShapes]
+    );
+    assert_eq!(
+        graph.pages[1].warnings[0].part.as_deref(),
+        Some("ppt/charts/a.xml")
+    );
+    // Only the second chart on the slide is cut off.
+    let graph = read(100, 10);
+    assert_eq!(
+        chart_values(&graph.pages[0]),
+        [all.clone(), Some(vec![1, 2, 3])]
+    );
+    let graph = read(100, 9);
+    assert_eq!(
+        chart_values(&graph.pages[0]),
+        [all.clone(), Some(vec![1, 2])]
+    );
+    assert_eq!(
+        codes(&graph.pages[0].warnings),
+        [WarningCode::TooManyShapes]
+    );
+    // The limit for one drawing is also the limit for one chart, and both charts share a warning.
+    let graph = read(3, 100);
+    assert_eq!(
+        chart_values(&graph.pages[0]),
+        [Some(vec![1, 2]), Some(vec![1, 2])]
+    );
+    assert_eq!(
+        codes(&graph.pages[0].warnings),
+        [WarningCode::TooManyShapes]
+    );
+}
+
+#[test]
+fn charts_stop_at_the_total_size_limit() {
+    let content = slide(&(chart("rId1") + &chart("rId2") + &chart("rId3")));
+    let mut parts = deck(&[&content, &slide("")]);
+    let links = [
+        ("rId1", "chart", "../charts/a.xml"),
+        ("rId2", "chart", "../charts/b.xml"),
+        ("rId3", "chart", "../charts/c.xml"),
+    ];
+    link(&mut parts, 2, &links);
+    parts.push(("ppt/charts/a.xml".into(), chart_part(&[1])));
+    parts.push((
+        "ppt/charts/c.xml".into(),
+        chart_part(&[3]) + &" ".repeat(9000),
+    ));
+    parts.push((
+        "ppt/charts/b.xml".into(),
+        chart_part(&[2]) + &" ".repeat(9000),
+    ));
+    let limits = Limits {
+        total_unzipped_bytes: 9000,
+        ..Limits::default()
+    };
+    let options = Options {
+        limits,
+        ..Options::default()
+    };
+    let graph = read_bytes(&pack(&parts), &options).unwrap();
+    assert_eq!(graph.pages.len(), 1);
+    assert_eq!(chart_values(&graph.pages[0]), [Some(vec![1]), None, None]);
+    assert_eq!(
+        codes(&graph.pages[0].warnings),
+        [WarningCode::TotalSizeExceeded]
+    );
+}
+
+#[test]
+fn an_unknown_entity_in_a_chart_warns() {
+    let mut parts = deck(&[&slide(&chart("rId1"))]);
+    link(&mut parts, 1, &[("rId1", "chart", "../charts/a.xml")]);
+    let part = chart_part(&[1]).replace("<c:val>", "<c:tx><c:v>&who;</c:v></c:tx><c:val>");
+    parts.push(("ppt/charts/a.xml".into(), part));
+    let page = &read(&parts).pages[0];
+    let series = &page.nodes[0].chart.as_ref().unwrap().series[0];
+    assert_eq!(series.name.as_deref(), Some("&who;"));
+    assert_eq!(codes(&page.warnings), [WarningCode::XmlUnknownEntity]);
 }

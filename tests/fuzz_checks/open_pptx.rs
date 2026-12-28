@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use pawffice_core::{Graph, Limits};
+use pawffice_core::{Chart, Graph, Limits};
 use pawffice_pptx::{Options, read_bytes};
 
 pub fn check(data: &[u8]) {
@@ -33,6 +33,14 @@ pub fn check(data: &[u8]) {
             .as_ref()
             .is_none_or(|parent| ids.contains(parent))
     }));
+    let charts = nodes().filter_map(|node| node.chart.as_ref());
+    let size = |chart: &Chart| {
+        let series = chart.series.iter().map(|series| {
+            1 + series.categories.len() + series.x.len() + series.values.len() + series.sizes.len()
+        });
+        chart.categories.len() + series.sum::<usize>()
+    };
+    assert!(charts.map(size).sum::<usize>() <= options.limits.total_shapes);
     for page in &graph.pages {
         let known = |id: &String| page.nodes.iter().any(|node| node.id == *id);
         for end in page.edges.iter().flat_map(|edge| [&edge.from, &edge.to]) {

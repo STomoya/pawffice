@@ -6,7 +6,7 @@ import inspect
 import sys
 import typing
 from pathlib import Path
-from types import ModuleType, NoneType, UnionType
+from types import ModuleType, UnionType
 from typing import TYPE_CHECKING
 
 import pytest
@@ -18,7 +18,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
 
 PACKAGE = Path(pawffice.__file__).parent
-DECK = Path(__file__).parents[2] / 'tests/fixtures/411_GIF説明資料.pptx'
+DECKS = Path(__file__).parents[2] / 'tests/fixtures'
 
 
 @pytest.fixture(scope='module')
@@ -31,6 +31,16 @@ def stubs() -> Iterator[ModuleType]:
         patch.setitem(sys.modules, 'stubs', module)
         exec(code, vars(module))
         yield module
+
+
+def fits(value: object, expected: object) -> bool:
+    """Tells the options of a union apart, without a look at what is in them."""
+    if typing.is_typeddict(expected):
+        return isinstance(value, dict)
+    if expected is float:
+        return isinstance(value, (int, float))
+    kind = typing.get_origin(expected) or expected
+    return isinstance(kind, type) and isinstance(value, kind)
 
 
 def check(value: object, expected: object, path: str) -> None:
@@ -46,7 +56,7 @@ def check(value: object, expected: object, path: str) -> None:
     elif origin is typing.NotRequired:
         check(value, args[0], path)
     elif origin in {typing.Union, UnionType}:
-        options = [arg for arg in args if (arg is NoneType) == (value is None)]
+        options = [arg for arg in args if fits(value, arg)]
         assert len(options) == 1, f'{path}: {value!r}'
         check(value, options[0], path)
     elif origin is typing.Literal:
@@ -56,11 +66,15 @@ def check(value: object, expected: object, path: str) -> None:
         for index, item in enumerate(value):
             check(item, args[0], f'{path}[{index}]')
     else:
-        assert type(value) is expected, f'{path}: {value!r}'
+        # Type checkers accept an int as a float, and JSON has whole numbers without a decimal point.
+        assert type(value) is expected or (expected is float and type(value) is int), f'{path}: {value!r}'
 
 
 def test_dicts_have_the_shape_in_the_stubs(stubs: ModuleType, damaged_deck: bytes) -> None:
-    check(pawffice.read(DECK).to_dict(), stubs.GraphDict, 'graph')
+    decks = sorted(DECKS.glob('*.pptx'))
+    assert decks
+    for deck in decks:
+        check(pawffice.read(deck).to_dict(), stubs.GraphDict, deck.name)
     check(pawffice.read_bytes(damaged_deck).to_dict(), stubs.GraphDict, 'graph')
 
 

@@ -1,6 +1,6 @@
 from collections.abc import Sequence
 from os import PathLike
-from typing import Literal, NotRequired, TypedDict, final
+from typing import Literal, NotRequired, TypeAlias, TypedDict, final
 
 __version__: str
 
@@ -139,6 +139,7 @@ class NodeDict(TypedDict):
     label: NotRequired[LabelDict]
     rows: NotRequired[list[list[CellDict]]]
     image_hash: NotRequired[str]
+    chart: NotRequired[ChartDict]
 
 class LabelDict(TypedDict):
     text: str
@@ -150,6 +151,26 @@ class CellDict(TypedDict):
     struck: NotRequired[list[list[int]]]
     row_span: NotRequired[int]
     col_span: NotRequired[int]
+
+# A list is a nested category, from the outer level to the inner one.
+CategoryValue: TypeAlias = float | str | list[str | None] | None
+
+class ChartDict(TypedDict):
+    title: NotRequired[str]
+    categories: NotRequired[list[CategoryValue]]
+    category_format: NotRequired[str]
+    series: list[SeriesDict]
+
+class SeriesDict(TypedDict):
+    type: Literal['column', 'bar', 'line', 'area', 'pie', 'doughnut', 'scatter', 'bubble', 'radar', 'stock', 'surface']
+    name: NotRequired[str]
+    categories: NotRequired[list[CategoryValue]]
+    category_format: NotRequired[str]
+    x: NotRequired[list[CategoryValue]]
+    x_format: NotRequired[str]
+    values: list[float | None]
+    format: NotRequired[str]
+    sizes: NotRequired[list[float | None]]
 
 class EndDict(TypedDict):
     node: str | None

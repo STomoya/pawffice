@@ -322,6 +322,115 @@ mod tests {
         assert_eq!(place(&[flipped, shape]), ([40, 80, 20, 20], 150.0));
     }
 
+    /// Settings from three test decks of LibreOffice. The expected positions were calculated without
+    /// pawffice, and they match the picture that PowerPoint saved in each deck.
+    #[test]
+    fn groups_are_where_powerpoint_draws_them() {
+        let turned = |degrees, transform| Transform {
+            rotation: degrees * DEGREE,
+            ..transform
+        };
+        let upside_down = |transform| Transform {
+            flip_vertical: true,
+            ..transform
+        };
+
+        // tdf141463_GroupTransform.pptx
+        let squashed = turned(
+            20,
+            group(
+                [1_800_000, 1_440_000],
+                [5_760_000, 2_880_000],
+                [1_440_000, 720_000],
+                [5_760_000, 4_320_000],
+            ),
+        );
+        let red = turned(80, frame([2_879_207, 2_160_000], [2_880_000, 1_440_000]));
+        let green = frame([1_440_000, 720_000], [5_760_000, 4_320_000]);
+        assert_eq!(
+            place(&[squashed, red]),
+            ([3_719_255, 2_159_729, 1_920_000, 1_440_000], 100.0)
+        );
+        assert_eq!(
+            place(&[squashed, green]),
+            ([1_800_000, 1_440_000, 5_760_000, 2_880_000], 20.0)
+        );
+
+        // tdf100065.pptx
+        let rotated = turned(
+            20,
+            group(
+                [898_458, 1_638_419],
+                [3_600_000, 2_450_868],
+                [4_296_000, 690_464],
+                [3_600_000, 2_450_868],
+            ),
+        );
+        let rectangle = frame([4_296_000, 690_464], [3_600_000, 1_800_000]);
+        let text = Transform {
+            flip_horizontal: true,
+            ..frame([5_430_000, 2_772_000], [1_327_351, 369_332])
+        };
+        assert_eq!(
+            place(&[rotated, rectangle]),
+            ([1_009_763, 1_658_045, 3_600_000, 1_800_000], 20.0)
+        );
+        assert_eq!(
+            place(&[rotated, text]),
+            ([1_676_635, 3_656_394, 1_327_351, 369_332], 20.0)
+        );
+        let flipped = upside_down(group(
+            [7_239_698, 1_879_134],
+            [2_265_029, 3_179_427],
+            [7_239_698, 1_879_134],
+            [2_265_029, 3_179_427],
+        ));
+        let lightning = turned(180, frame([7_239_699, 2_986_481], [2_265_028, 2_072_080]));
+        let rectangle = frame([7_239_698, 1_879_134], [2_265_029, 956_345]);
+        assert_eq!(
+            place(&[flipped, lightning]),
+            ([7_239_699, 1_879_134, 2_265_028, 2_072_080], 180.0)
+        );
+        assert_eq!(
+            place(&[flipped, rectangle]),
+            ([7_239_698, 4_102_216, 2_265_029, 956_345], 0.0)
+        );
+
+        // tdf131082.pptx
+        let scaled = group(
+            [3_397_194, 2_761_043],
+            [6_064_362, 1_252_947],
+            [3_340_741, 3_031_930],
+            [5_750_624, 1_188_126],
+        );
+        let flipped = upside_down(group(
+            [3_340_741, 3_031_930],
+            [5_750_624, 1_188_126],
+            [6_035_151, 1_964_828],
+            [5_750_624, 1_188_126],
+        ));
+        let on_its_side = turned(270, frame([9_484_424, 349_276], [685_800, 3_916_903]));
+        let upright = frame([6_374_082, 2_305_821], [1_497_172, 490_855]);
+        let small = upside_down(frame([6_035_151, 2_720_363], [434_974, 432_591]));
+        let text = frame([5_767_213, 3_658_266], [3_048_000, 437_781]);
+        assert_eq!(
+            place(&[scaled, flipped, on_its_side]),
+            ([7_034_650, 1_587_084, 723_215, 4_130_598], 90.0)
+        );
+        assert_eq!(
+            place(&[scaled, flipped, upright]),
+            ([3_754_616, 3_136_759, 1_578_854, 517_635], 0.0)
+        );
+        assert_eq!(
+            place(&[scaled, flipped, small]),
+            ([3_397_194, 2_761_043, 458_705, 456_192], 0.0)
+        );
+        assert_eq!(
+            place(&[scaled, text]),
+            ([5_956_048, 3_421_550, 3_214_290, 461_665], 0.0)
+        );
+    }
+
     #[test]
     fn a_group_without_a_size_or_coordinates_does_not_scale() {
         let shape = frame([15, 25], [3, 4]);

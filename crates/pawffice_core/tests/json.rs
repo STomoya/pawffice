@@ -145,7 +145,7 @@ fn names_of_all_values() {
         "column", "bar", "line", "area", "pie", "doughnut", "scatter", "bubble", "radar", "stock",
         "surface",
     ]);
-    assert_names::<LabelVia>(&["overlap", "nearby", "own"]);
+    assert_names::<LabelVia>(&["overlap", "nearby"]);
     assert_names::<WarningCode>(&[
         "part_missing",
         "part_unreadable",

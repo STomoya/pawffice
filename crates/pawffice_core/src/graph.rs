@@ -126,8 +126,6 @@ pub enum LabelVia {
     Overlap,
     /// Guessed: the text box is next to the arrow, or on it.
     Nearby,
-    /// The text of the block arrow itself.
-    Own,
 }
 
 /// A merged cell appears once, at its top-left position, and the positions it covers are left out.

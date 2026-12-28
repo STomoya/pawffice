@@ -23,7 +23,7 @@ pawffice slides.pptx --pages 8 --format mermaid
 
 Warnings go to stderr. The exit code is 0 on success, 1 when the file cannot be read and 2 on wrong usage.
 
-Each end of an arrow says how its shape was found: `attached` when the file stores the connection, `snapped` when it is a guess from the position, and `unresolved` when no shape is close enough. Edges from block arrows and speech bubbles are always such a guess.
+Each end of an arrow says how its shape was found: `attached` when the file stores the connection, `snapped` when it is a guess from the position, and `unresolved` when no shape is close enough.
 
 ## Development
 

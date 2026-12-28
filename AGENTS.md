@@ -19,6 +19,7 @@ It extracts and never renders. It never calls a network service or an LLM.
 - `crates/pawffice_core`: everything the formats share, such as safe ZIP access, drawing parsing, arrow matching, the graph types and the output.
 - `crates/pawffice_<format>`: one reader crate per Office format, such as `pawffice_pptx`. It resolves shape positions before passing them to core.
 - `crates/pawffice_pyo3`: the Python binding. It only converts types and errors.
+- `crates/pawffice_cli`: the `pawffice` command. It only handles arguments, output and exit codes.
 - `python/pawffice`: the Python package, with hand-written type stubs. Update the stubs with every binding change.
 
 Reader crates depend on core, never the reverse. Core has no slide or sheet concepts, only pages with a `kind`.

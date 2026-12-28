@@ -1,0 +1,22 @@
+[package]
+name = "pawffice_cli"
+description = "The pawffice command: prints an Office file as a graph"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "pawffice"
+path = "src/main.rs"
+
+[dependencies]
+clap.workspace = true
+pawffice_core.workspace = true
+pawffice_pptx.workspace = true
+
+[dev-dependencies]
+zip.workspace = true
+
+[lints]
+workspace = true

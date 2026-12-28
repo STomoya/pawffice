@@ -1484,7 +1484,7 @@ fn values_of_charts_count_towards_the_shapes_of_all_slides() {
     // Three nodes, and four for each chart.
     let graph = read(100, 15);
     assert_eq!(chart_values(&graph.pages[0]), [all.clone(), all.clone()]);
-    assert_eq!(chart_values(&graph.pages[1]), [all]);
+    assert_eq!(chart_values(&graph.pages[1]), std::slice::from_ref(&all));
     assert!(graph.pages.iter().all(|page| page.warnings.is_empty()));
     let graph = read(100, 14);
     assert_eq!(chart_values(&graph.pages[1]), [Some(vec![1, 2])]);
@@ -1495,6 +1495,21 @@ fn values_of_charts_count_towards_the_shapes_of_all_slides() {
     assert_eq!(
         graph.pages[1].warnings[0].part.as_deref(),
         Some("ppt/charts/a.xml")
+    );
+    // Only the second chart on the slide is cut off.
+    let graph = read(100, 10);
+    assert_eq!(
+        chart_values(&graph.pages[0]),
+        [all.clone(), Some(vec![1, 2, 3])]
+    );
+    let graph = read(100, 9);
+    assert_eq!(
+        chart_values(&graph.pages[0]),
+        [all.clone(), Some(vec![1, 2])]
+    );
+    assert_eq!(
+        codes(&graph.pages[0].warnings),
+        [WarningCode::TooManyShapes]
     );
     // The limit for one drawing is also the limit for one chart, and both charts share a warning.
     let graph = read(3, 100);

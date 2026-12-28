@@ -11,6 +11,7 @@ impl Chart {
         let mut budget = Budget {
             left,
             is_complete: true,
+            shared: None,
         };
         for_each_child(reader, |reader, element| {
             if element.local_name().as_ref() != "chart" {
@@ -18,7 +19,7 @@ impl Chart {
             }
             for_each_child(reader, |reader, element| {
                 match element.local_name().as_ref() {
-                    "title" => chart.title = read_title(reader, &mut budget)?,
+                    "title" => chart.title = read_title(reader)?,
                     "plotArea" => for_each_child(reader, |reader, element| {
                         match series_kind(element.local_name().as_ref()) {
                             Some(kind) => chart.read_plot(reader, kind, &mut budget),
@@ -78,31 +79,31 @@ impl Chart {
         };
         for_each_child(reader, |reader, element| {
             match element.local_name().as_ref() {
-                "tx" => series.name = List::read(reader, budget)?.into_text(),
+                "tx" => series.name = List::read(reader)?.into_text(),
                 "cat" => {
-                    let list = List::read(reader, budget)?;
-                    let before = *budget.left;
+                    let list = List::read(reader)?;
                     let format = list.format.clone();
-                    let categories = list.into_categories(budget);
-                    if self.categories.is_empty() {
-                        (self.categories, self.category_format) = (categories, format);
-                    } else if (&self.categories, &self.category_format) == (&categories, &format) {
-                        *budget.left = before;
-                    } else {
-                        (series.categories, series.category_format) = (categories, format);
+                    if budget.shared.is_none() && list.length() > 0 {
+                        budget.shared = Some(list.clone());
+                        self.categories = list.into_categories(budget);
+                        self.category_format = format;
+                    // Compared as written, because the full list can be far longer than its XML.
+                    } else if budget.shared.as_ref() != Some(&list) {
+                        series.categories = list.into_categories(budget);
+                        series.category_format = format;
                     }
                 }
                 "xVal" => {
-                    let list = List::read(reader, budget)?;
+                    let list = List::read(reader)?;
                     series.x_format = list.format.clone();
                     series.x = list.into_categories(budget);
                 }
                 "val" | "yVal" => {
-                    let list = List::read(reader, budget)?;
+                    let list = List::read(reader)?;
                     series.format = list.format.clone();
                     series.values = list.into_numbers(budget);
                 }
-                "bubbleSize" => series.sizes = List::read(reader, budget)?.into_numbers(budget),
+                "bubbleSize" => series.sizes = List::read(reader)?.into_numbers(budget),
                 _ => reader.skip_element()?,
             }
             Ok(())
@@ -115,6 +116,8 @@ impl Chart {
 struct Budget<'a> {
     left: &'a mut usize,
     is_complete: bool,
+    /// The categories of the chart, as written in the file.
+    shared: Option<List>,
 }
 
 impl Budget<'_> {
@@ -128,7 +131,7 @@ impl Budget<'_> {
 }
 
 /// A list of values as it is in the file: only the points that exist, each with its position.
-#[derive(Default)]
+#[derive(Clone, Default, PartialEq)]
 struct List {
     /// More than one for nested categories, starting with the inner one.
     levels: Vec<Vec<(usize, String)>>,
@@ -140,9 +143,8 @@ struct List {
 
 impl List {
     /// Reads up to the end of the element that `reader` has just entered.
-    fn read(reader: &mut XmlReader, budget: &mut Budget) -> Result<Self, Warning> {
+    fn read(reader: &mut XmlReader) -> Result<Self, Warning> {
         let mut list = Self::default();
-        let mut points = 0;
         let mut depth = 0;
         while let Some(event) = reader.next_event()? {
             let element = match event {
@@ -174,7 +176,7 @@ impl List {
                     let format = read_content(reader)?;
                     list.format = (!matches!(&*format, "" | "General")).then_some(format);
                 }
-                "pt" if points < *budget.left => {
+                "pt" => {
                     let index = attribute(&element, "idx").and_then(|index| index.parse().ok());
                     let mut value = String::new();
                     for_each_child(reader, |reader, element| {
@@ -185,13 +187,8 @@ impl List {
                         Ok(())
                     })?;
                     if let Some(index) = index {
-                        points += 1;
                         list.push(index, value);
                     }
-                }
-                "pt" => {
-                    budget.is_complete = false;
-                    reader.skip_element()?;
                 }
                 // A name can be written without a list.
                 "v" => {
@@ -223,17 +220,16 @@ impl List {
         (!text.trim().is_empty()).then_some(text)
     }
 
+    fn length(&self) -> usize {
+        let indices = self.levels.iter().flatten().map(|(index, _)| *index);
+        let last = indices.max().map_or(0, |index| index.saturating_add(1));
+        self.count.max(last)
+    }
+
     /// How many positions fit into the budget, for all levels.
     fn take_length(&self, budget: &mut Budget) -> usize {
-        let last = self
-            .levels
-            .iter()
-            .flatten()
-            .map(|(index, _)| index.saturating_add(1))
-            .max();
-        let length = self.count.max(last.unwrap_or(0));
         let levels = self.levels.len().max(1);
-        budget.take(length.saturating_mul(levels)) / levels
+        budget.take(self.length().saturating_mul(levels)) / levels
     }
 
     fn into_numbers(self, budget: &mut Budget) -> Vec<Option<f64>> {
@@ -302,7 +298,7 @@ fn parse(text: &str) -> Option<f64> {
         .filter(|number: &f64| number.is_finite())
 }
 
-fn read_title(reader: &mut XmlReader, budget: &mut Budget) -> Result<Option<String>, Warning> {
+fn read_title(reader: &mut XmlReader) -> Result<Option<String>, Warning> {
     let mut title = None;
     for_each_child(reader, |reader, element| {
         if element.local_name().as_ref() != "tx" {
@@ -311,7 +307,7 @@ fn read_title(reader: &mut XmlReader, budget: &mut Budget) -> Result<Option<Stri
         for_each_child(reader, |reader, element| {
             match element.local_name().as_ref() {
                 "rich" => title = Some(read_text(reader)?.0),
-                "strRef" => title = List::read(reader, budget)?.into_text(),
+                "strRef" => title = List::read(reader)?.into_text(),
                 _ => reader.skip_element()?,
             }
             Ok(())
@@ -704,6 +700,52 @@ mod tests {
                 assert_eq!((chart.series[0].values.len(), is_complete), (4, false));
             }
         }
+    }
+
+    #[test]
+    fn shared_categories_need_no_room_of_their_own() {
+        let shared = categories(&cache("str", "", "4", "0=a 1=b 2=c 3=d"));
+        let plots = format!(
+            "<c:pieChart>{}{}</c:pieChart>",
+            series(&(shared.clone() + &values("0=1"))),
+            series(&(shared + &values("0=2")))
+        );
+        // Two series, four categories and twice three values.
+        let mut left = 12;
+        let (chart, is_complete) = try_read(&space("", &plots), &mut left).unwrap();
+        assert_eq!((is_complete, left), (true, 0));
+        assert!(chart.series[1].categories.is_empty());
+        assert_eq!(chart.series[1].values, [Some(2.0), None, None]);
+    }
+
+    /// Building the categories again for each series would take minutes here.
+    #[test]
+    fn many_series_with_the_same_large_categories_are_fast() {
+        let categories = "<c:cat><c:multiLvlStrCache><c:ptCount val='15000'/><c:lvl/>\
+                          <c:lvl><c:pt idx='0'><c:v>a</c:v></c:pt></c:lvl></c:multiLvlStrCache></c:cat>";
+        let plots = format!(
+            "<c:lineChart>{}</c:lineChart>",
+            series(categories).repeat(15_000)
+        );
+        let start = std::time::Instant::now();
+        let (chart, is_complete) = try_read(&space("", &plots), &mut 100_000).unwrap();
+        assert!(start.elapsed().as_secs() < 15);
+        assert!(is_complete);
+        assert_eq!(
+            (chart.categories.len(), chart.series.len()),
+            (15_000, 15_000)
+        );
+    }
+
+    #[test]
+    fn names_and_titles_need_no_room() {
+        let name = format!("<c:tx>{}</c:tx>", cache("str", "", "2", "0=前年比 1=(%)"));
+        let plots = format!("<c:pieChart>{}</c:pieChart>", series(&name));
+        let title = format!("<c:title>{name}</c:title>");
+        let (chart, is_complete) = try_read(&space(&title, &plots), &mut 1).unwrap();
+        assert!(is_complete);
+        assert_eq!(chart.title.as_deref(), Some("前年比 (%)"));
+        assert_eq!(chart.series[0].name, chart.title);
     }
 
     /// Otherwise one long label could take the memory of a million.

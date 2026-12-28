@@ -132,7 +132,7 @@ fn read_charts<R: Read + Seek>(
     let mut charts = Vec::new();
     let mut warnings = Vec::new();
     let mut stop = exceeds_total_size(parts.warnings.iter().chain(&drawing.warnings));
-    let mut seen: BTreeSet<&str> = BTreeSet::new();
+    let mut known: BTreeSet<(&str, WarningCode)> = BTreeSet::new();
     let mut missing: BTreeSet<&str> = BTreeSet::new();
     let shapes = drawing
         .shapes
@@ -152,13 +152,12 @@ fn read_charts<R: Read + Seek>(
         let (Some(part), "chart", false) = (link.part.as_deref(), &*link.kind, stop) else {
             continue;
         };
-        let known = warnings.len();
-        let chart = parts.chart(part, &mut warnings);
-        stop = exceeds_total_size(warnings.iter().skip(known));
+        let mut new = Vec::new();
+        let chart = parts.chart(part, &mut new);
+        stop = exceeds_total_size(&new);
         // Many charts can share a part, which should not give the same warning each time.
-        if !seen.insert(part) && !stop {
-            warnings.truncate(known);
-        }
+        new.retain(|warning| known.insert((part, warning.code)));
+        warnings.append(&mut new);
         if let Some(last) = charts.last_mut() {
             *last = chart;
         }

@@ -166,6 +166,7 @@ mod tests {
             label: None,
             rows: None,
             image_hash: None,
+            chart: None,
         }
     }
 

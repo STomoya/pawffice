@@ -2,7 +2,8 @@
 #![allow(clippy::unwrap_used)]
 
 use pawffice_core::{
-    Arrow, EdgeKind, EdgeOrigin, EndVia, FORMAT_VERSION, Graph, LabelVia, NodeKind, WarningCode,
+    Arrow, EdgeKind, EdgeOrigin, EndVia, FORMAT_VERSION, Graph, LabelVia, NodeKind, SeriesKind,
+    WarningCode,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -80,7 +81,20 @@ fn fields_that_are_only_written_when_needed() {
                   "text": "旧システム\n新システム", "struck": [[0, 5]],
                   "bbox": [0, 0, 1, 1], "rotation": 22.5 },
                 { "id": "s1/4", "kind": "picture", "geometry": "rect", "text": "", "parent": null,
-                  "bbox": [0, 0, 1, 1], "image_hash": "e3b0c442" }
+                  "bbox": [0, 0, 1, 1], "image_hash": "e3b0c442" },
+                { "id": "s1/6", "kind": "chart", "geometry": null, "text": "", "parent": null,
+                  "bbox": [0, 0, 1, 1],
+                  "chart": {
+                      "title": "売上と前年比",
+                      "categories": [37261, "5月", null, ["2025年", null]], "category_format": "m/d/yy",
+                      "series": [
+                          { "type": "column", "name": "売上", "values": [1200, null, -0.1, 1e300],
+                            "format": "#,##0" },
+                          { "type": "bubble", "categories": ["a"], "category_format": "0", "x": [0.5, "b"],
+                            "x_format": "0.0", "values": [], "sizes": [3, null] }
+                      ] } },
+                { "id": "s1/7", "kind": "chart", "geometry": null, "text": "", "parent": null,
+                  "bbox": [0, 0, 1, 1], "chart": { "series": [] } }
             ],
             "edges": [
                 { "id": "s1/5", "kind": "connects", "origin": "connector", "arrow": "none",
@@ -96,7 +110,9 @@ fn fields_that_are_only_written_when_needed() {
         "warnings": [{ "code": "part_missing", "message": "m", "part": null }]
     });
     let graph: Graph = serde_json::from_value(json.clone()).unwrap();
-    assert_eq!(value(&graph.to_json().unwrap()), json);
+    let text = graph.to_json().unwrap();
+    assert_eq!(value(&text), json);
+    assert!(text.contains(r#""values":[1200,null,-0.1,"#));
 }
 
 fn assert_names<T: Serialize + DeserializeOwned>(names: &[&str]) {
@@ -121,6 +137,10 @@ fn names_of_all_values() {
     ]);
     assert_names::<Arrow>(&["none", "forward", "backward", "both"]);
     assert_names::<EndVia>(&["attached", "snapped", "unresolved"]);
+    assert_names::<SeriesKind>(&[
+        "column", "bar", "line", "area", "pie", "doughnut", "scatter", "bubble", "radar", "stock",
+        "surface",
+    ]);
     assert_names::<LabelVia>(&["overlap"]);
     assert_names::<WarningCode>(&[
         "part_missing",

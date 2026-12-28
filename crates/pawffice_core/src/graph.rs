@@ -1,4 +1,4 @@
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, Serializer};
 
 use crate::Warning;
 
@@ -86,6 +86,9 @@ pub struct Node {
     /// Only for pictures: SHA-256 of the image file, in lowercase hex.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub image_hash: Option<String>,
+    /// Only for charts, and `None` when the file has no data for one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chart: Option<Chart>,
 }
 
 /// Start and end of a struck-through range. Counts Unicode code points, not bytes, starts at 0 and
@@ -132,6 +135,82 @@ pub struct Cell {
     pub row_span: u32,
     #[serde(default = "one", skip_serializing_if = "is_one")]
     pub col_span: u32,
+}
+
+/// The data that the file keeps for drawing the chart. The workbook inside the file is not opened.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Chart {
+    /// `None` also when PowerPoint shows a title that it makes up itself, such as the series name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    /// For all series without categories of their own.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub categories: Vec<Option<Category>>,
+    /// See `Series::format`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub category_format: Option<String>,
+    pub series: Vec<Series>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Series {
+    /// Each series has its own, because one chart can mix columns and lines.
+    #[serde(rename = "type")]
+    pub kind: SeriesKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// Only when they differ from those of the chart.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub categories: Vec<Option<Category>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub category_format: Option<String>,
+    /// Only for scatter and bubble charts.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub x: Vec<Option<Category>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub x_format: Option<String>,
+    /// `None` is a missing point, so that the others stay in line with their categories.
+    #[serde(serialize_with = "numbers")]
+    pub values: Vec<Option<f64>>,
+    /// The number format of Excel, unchanged. Only this tells a date from a number. `None` when the
+    /// file has none or the default, `General`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub format: Option<String>,
+    /// Only for bubble charts.
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        serialize_with = "numbers"
+    )]
+    pub sizes: Vec<Option<f64>>,
+}
+
+/// A 3D variant has the same kind.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum SeriesKind {
+    /// Vertical, unlike `Bar`.
+    Column,
+    Bar,
+    Line,
+    Area,
+    Pie,
+    Doughnut,
+    Scatter,
+    Bubble,
+    Radar,
+    Stock,
+    Surface,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum Category {
+    Number(#[serde(serialize_with = "number")] f64),
+    Text(String),
+    /// Nested categories, from the outer level to the inner one.
+    Levels(Vec<Option<String>>),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -210,4 +289,20 @@ fn one() -> u32 {
 
 fn is_one(span: &u32) -> bool {
     *span == 1
+}
+
+/// Writes whole numbers without `.0`, as they are in the file.
+fn number<S: Serializer>(value: &f64, serializer: S) -> Result<S::Ok, S::Error> {
+    const EXACT: f64 = 9_007_199_254_740_992.0;
+    if value.fract() == 0.0 && value.abs() <= EXACT {
+        serializer.serialize_i64(*value as i64)
+    } else {
+        serializer.serialize_f64(*value)
+    }
+}
+
+fn numbers<S: Serializer>(values: &[Option<f64>], serializer: S) -> Result<S::Ok, S::Error> {
+    #[derive(Serialize)]
+    struct Number(#[serde(serialize_with = "number")] f64);
+    serializer.collect_seq(values.iter().map(|value| value.map(Number)))
 }

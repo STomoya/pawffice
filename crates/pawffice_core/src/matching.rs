@@ -132,6 +132,7 @@ impl Drawing {
                 label,
                 rows: shape.rows.clone(),
                 image_hash: None,
+                chart: None,
             });
         }
 

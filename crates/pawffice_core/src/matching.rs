@@ -69,6 +69,13 @@ impl Drawing {
                 let line = Outline::new(frame, None);
                 [line.point([-1.0, -1.0]), line.point([1.0, 1.0])]
             });
+            let is_loose = attached == [None, None];
+            let is_plain = shape.arrow == Arrow::None;
+            let is_in_drawing = |group| is_loose || !with_text.contains(&group);
+            if is_plain && shape.parent.is_some_and(is_in_drawing) {
+                dividers.insert(index);
+                continue;
+            }
             let near = match points {
                 Some(points) if attached.contains(&None) => matcher.near(points),
                 _ => Default::default(),
@@ -95,20 +102,13 @@ impl Drawing {
                         candidates,
                     }
                 });
-            let is_loose = attached == [None, None];
-            let is_divider = match shape.parent {
-                Some(group) if is_loose || !with_text.contains(&group) => true,
-                _ => {
-                    let [start, end] = found;
-                    is_loose && start == end
-                }
-            };
-            if shape.arrow == Arrow::None && is_divider {
+            let is_unattached_line = is_plain && is_loose;
+            if is_unattached_line && found[0] == found[1] {
                 dividers.insert(index);
                 continue;
             }
             ends.extend(found.into_iter().flatten());
-            if let (Some(points), false) = (points, shape.arrow == Arrow::None && is_loose) {
+            if let (Some(points), false) = (points, is_unattached_line) {
                 lines.push(Line {
                     edge: edges.len(),
                     points,
@@ -380,7 +380,7 @@ impl Matcher<'_> {
             {
                 continue;
             }
-            if !self.may_compare(lines.len() + block_arrows.len() + self.targets.len()) {
+            if !self.may_compare(lines.len()) {
                 break;
             }
             let distances = lines.iter().filter_map(|line| {
@@ -391,6 +391,9 @@ impl Matcher<'_> {
             let Some((distance, true, line)) = nearest else {
                 continue;
             };
+            if !self.may_compare(block_arrows.len() + self.targets.len()) {
+                break;
+            }
             let is_heading_of = |end: &Option<usize>| {
                 let end = end.and_then(outline);
                 end.is_some_and(|end| text.is_heading_of(&end))
@@ -523,28 +526,17 @@ impl Outline {
     /// For a line that touches the shape, or nearly does: how far it is from the center, squared,
     /// and whether the center is beside the line and not beyond one of its ends.
     // shortcut: a bent connector counts as straight, use its real path when labels miss it.
-    fn distance_to_line(&self, [start, end]: [[f64; 2]; 2]) -> Option<(f64, bool)> {
-        let [center_x, center_y] = self.center;
-        let (side_x, side_y) = (end[0] - start[0], end[1] - start[1]);
-        let (from_x, from_y) = (center_x - start[0], center_y - start[1]);
-        let length = side_x * side_x + side_y * side_y;
-        let along = match length > 0.0 {
-            true => (from_x * side_x + from_y * side_y) / length,
-            false => 0.0,
-        };
+    fn distance_to_line(&self, line: [[f64; 2]; 2]) -> Option<(f64, bool)> {
+        let (distance, along) = segment_distance_squared(self.center, line);
         let is_beside = 0.0 < along && along < 1.0;
-        let along = along.clamp(0.0, 1.0);
-        let (off_x, off_y) = (from_x - along * side_x, from_y - along * side_y);
-        let distance = off_x * off_x + off_y * off_y;
-        let is_near = self.is_near_line([start, end]);
-        is_near.then_some((distance, is_beside))
+        self.is_near_line(line).then_some((distance, is_beside))
     }
 
     /// For a rectangle.
     fn is_near_line(&self, line: [[f64; 2]; 2]) -> bool {
         let corners = [[-1.0, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]];
         let corners = corners.map(|corner| self.point(corner));
-        let to_line = corners.map(|corner| polygon_distance_squared(corner, line.into_iter()));
+        let to_line = corners.map(|corner| segment_distance_squared(corner, line).0);
         let to_ends = line.map(|end| self.distance_squared(end));
         // Rounding must not put a text box out of reach.
         let near = (NEAR + 1.0) * (NEAR + 1.0);
@@ -607,6 +599,19 @@ fn are_crossing(one: [[f64; 2]; 2], other: [[f64; 2]; 2]) -> bool {
     are_apart(one, other) && are_apart(other, one)
 }
 
+/// Also returns where the nearest point is, from 0 at the start to 1 at the end.
+fn segment_distance_squared([x, y]: [f64; 2], [start, end]: [[f64; 2]; 2]) -> (f64, f64) {
+    let (side_x, side_y) = (end[0] - start[0], end[1] - start[1]);
+    let (from_x, from_y) = (x - start[0], y - start[1]);
+    let length = side_x * side_x + side_y * side_y;
+    let along = match length > 0.0 {
+        true => ((from_x * side_x + from_y * side_y) / length).clamp(0.0, 1.0),
+        false => 0.0,
+    };
+    let (off_x, off_y) = (from_x - along * side_x, from_y - along * side_y);
+    (off_x * off_x + off_y * off_y, along)
+}
+
 fn polygon_distance_squared(
     [x, y]: [f64; 2],
     corners: impl Iterator<Item = [f64; 2]> + Clone,
@@ -614,19 +619,11 @@ fn polygon_distance_squared(
     let mut distance = f64::INFINITY;
     let (mut is_left, mut is_right) = (true, true);
     let next = corners.clone().skip(1).chain(corners.clone().take(1));
-    for ([start_x, start_y], [end_x, end_y]) in corners.zip(next) {
-        let (side_x, side_y) = (end_x - start_x, end_y - start_y);
-        let (from_x, from_y) = (x - start_x, y - start_y);
-        let cross = side_x * from_y - side_y * from_x;
+    for (start, end) in corners.zip(next) {
+        let cross = (end[0] - start[0]) * (y - start[1]) - (end[1] - start[1]) * (x - start[0]);
         is_left &= cross < 0.0;
         is_right &= cross > 0.0;
-        let length = side_x * side_x + side_y * side_y;
-        let along = match length > 0.0 {
-            true => ((from_x * side_x + from_y * side_y) / length).clamp(0.0, 1.0),
-            false => 0.0,
-        };
-        let (off_x, off_y) = (from_x - along * side_x, from_y - along * side_y);
-        distance = distance.min(off_x * off_x + off_y * off_y);
+        distance = distance.min(segment_distance_squared([x, y], [start, end]).0);
     }
     if is_left || is_right { 0.0 } else { distance }
 }
@@ -1562,6 +1559,42 @@ mod tests {
         let found = connect_with(shapes(), &mut 2);
         assert_eq!(found.codes, [WarningCode::TooManyComparisons]);
         assert!(found.edges[0].from.node.is_some() && found.edges[0].label.is_none());
+    }
+
+    #[test]
+    fn only_real_comparisons_count_towards_the_limit() {
+        let used = |lines: &[Shape]| {
+            let boxes = (0..9).map(|i| boxed(&format!("1{i}"), [i * 200, 0, 100, 100]));
+            let texts = (0..7).map(|i| text_box(&format!("2{i}"), [i * 200, 300, 100, 20]));
+            let shapes = [group("g")].into_iter().chain(boxes).chain(texts);
+            let mut left = 1000;
+            connect_with(shapes.chain(lines.iter().cloned()).collect(), &mut left);
+            1000 - left
+        };
+        assert_eq!(used(&[]), 0);
+        // The arrow with each box, and each text box with the arrow.
+        assert_eq!(used(&[line("far", [0, 900], [50, 900])]), 9 + 7);
+        // Its group already says that it is part of a drawing.
+        assert_eq!(used(&[within(0, plain(line("road", [0, 0], [0, 500])))]), 0);
+    }
+
+    #[test]
+    fn a_text_box_in_line_with_an_arrow_is_not_near_it() {
+        for step in 0..10_000 {
+            // Such as in a scaled group, where positions are not whole numbers.
+            let scale = 1.0 + f64::from(step) / 997.0;
+            let inches = |value: f64| value * 914_400.0 * scale;
+            let arrow = [[1.0, 1.0], [2.5, 1.5]].map(|point| point.map(inches));
+            // The top right corner is 0.125 inch below the end, exactly where the arrow points.
+            let text = Outline {
+                center: [2.875 - 2.0, 1.625 + 0.25].map(inches),
+                half: [2.0, 0.25].map(inches),
+                sin: 0.0,
+                cos: 1.0,
+                corners: None,
+            };
+            assert!(!text.is_near_line(arrow), "{scale}");
+        }
     }
 
     #[test]

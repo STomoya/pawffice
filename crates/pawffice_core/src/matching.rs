@@ -12,6 +12,8 @@ const NEAR: f64 = 91_440.0;
 const MAX_CANDIDATES: usize = 5;
 /// A taller text box is a paragraph and not a label: 0.9 inch.
 const MAX_LABEL_HEIGHT: f64 = 9.0 * NEAR;
+/// Between a block arrow and the shape in front of it.
+const MAX_GAP: f64 = 3.0 * NEAR;
 
 impl Drawing {
     /// Turns the shapes into nodes and edges, both in drawing order. `ids` has the output ID of each
@@ -57,6 +59,11 @@ impl Drawing {
         let mut missing = 0;
         for (index, ((shape, id), frame)) in self.shapes.iter().zip(ids).zip(&frames).enumerate() {
             if !shape.is_line() {
+                let edge = frame.as_ref().and_then(|frame| {
+                    let edge = matcher.block_arrow(index, frame, ids);
+                    edge.or_else(|| matcher.speech_bubble(index, frame, ids))
+                });
+                edges.extend(edge);
                 continue;
             }
             let attached = [&shape.start, &shape.end].map(|end| {
@@ -251,6 +258,29 @@ impl Drawing {
 }
 
 impl Shape {
+    fn is_block_arrow(&self) -> bool {
+        let geometry = self.geometry.as_deref().unwrap_or_default();
+        self.kind == ShapeKind::Shape && geometry.contains("Arrow")
+    }
+
+    /// Tail and head in units of `Outline::half`. `None` for other shapes and for arrows with a bend.
+    fn block_arrow_ends(&self) -> Option<[[f64; 2]; 2]> {
+        const LEFT: [f64; 2] = [-1.0, 0.0];
+        const RIGHT: [f64; 2] = [1.0, 0.0];
+        const TOP: [f64; 2] = [0.0, -1.0];
+        const BOTTOM: [f64; 2] = [0.0, 1.0];
+        match self.geometry.as_deref()? {
+            _ if self.kind != ShapeKind::Shape => None,
+            "rightArrow" | "stripedRightArrow" | "notchedRightArrow" | "leftRightArrow" => {
+                Some([LEFT, RIGHT])
+            }
+            "leftArrow" => Some([RIGHT, LEFT]),
+            "upArrow" => Some([BOTTOM, TOP]),
+            "downArrow" | "upDownArrow" => Some([TOP, BOTTOM]),
+            _ => None,
+        }
+    }
+
     /// Connectors, and shapes that are drawn like one and have no text that would get lost.
     fn is_line(&self) -> bool {
         let is_line_shape = || {
@@ -345,6 +375,120 @@ impl Matcher<'_> {
         names
     }
 
+    /// A block arrow with a different shape at each end.
+    fn block_arrow(&mut self, index: usize, frame: &Frame, ids: &[String]) -> Option<Edge> {
+        let shape = self.drawing.shapes.get(index)?;
+        let ends = shape.block_arrow_ends()?;
+        if !self.drawing.is_visible(shape) || !self.may_compare(self.targets.len()) {
+            return None;
+        }
+        let outline = Outline::new(frame, None);
+        let half = outline.half.map(f64::abs);
+        let is_upright = ends[0][0] == 0.0;
+        let (length, width) = match is_upright {
+            true => (2.0 * half[1], 2.0 * half[0]),
+            false => (2.0 * half[0], 2.0 * half[1]),
+        };
+        let [tail, head] = ends.map(|end| outline.point(end));
+        let forward = zip2(tail, head).map(|(tail, head)| (head - tail) / length);
+        let ahead = |point, direction| {
+            let mut found = Vec::new();
+            for target in &self.targets {
+                let shape = self.drawing.shapes.get(target.index);
+                if target.index == index || shape.is_none_or(Shape::is_block_arrow) {
+                    continue;
+                }
+                let Some([start, end]) = target.outline.span_on(point, direction) else {
+                    continue;
+                };
+                // Rounding must not decide whether a shape touches the arrow.
+                let is_ahead = end > 1.0 && start > -length / 2.0 && start <= MAX_GAP + 1.0;
+                if is_ahead && 2.0 * target.outline.width_across(direction) + 1.0 >= width {
+                    let gap = if start <= NEAR + 1.0 { 0.0 } else { start };
+                    found.push((gap, target.area, target.index));
+                }
+            }
+            nearest(found)
+        };
+        let from = ahead(tail, forward.map(|side| -side));
+        let to = ahead(head, forward);
+        // One shape cannot be in both, because each reaches under less than half of the arrow.
+        if from.is_empty() || to.is_empty() {
+            return None;
+        }
+        let id = ids.get(index)?;
+        let is_double = matches!(
+            shape.geometry.as_deref(),
+            Some("leftRightArrow" | "upDownArrow")
+        );
+        Some(Edge {
+            id: id.clone(),
+            kind: EdgeKind::Connects,
+            origin: EdgeOrigin::BlockArrow,
+            arrow: if is_double {
+                Arrow::Both
+            } else {
+                Arrow::Forward
+            },
+            label: (!shape.text.trim().is_empty()).then(|| Label {
+                text: shape.text.clone(),
+                node: id.clone(),
+                via: LabelVia::Own,
+            }),
+            from: End::snapped(tail, from, ids),
+            to: End::snapped(head, to, ids),
+        })
+    }
+
+    /// A speech bubble with a shape at the tip of its pointer.
+    fn speech_bubble(&mut self, index: usize, frame: &Frame, ids: &[String]) -> Option<Edge> {
+        let shapes = &self.drawing.shapes;
+        let shape = shapes.get(index)?;
+        let pointer = shape.pointer.filter(|_| shape.kind == ShapeKind::Shape)?;
+        let bubble = Outline::new(frame, shape.geometry.as_deref());
+        let tip = bubble.point(pointer.map(|side| side as f64 / 50_000.0));
+        if bubble.contains(tip) || !self.may_compare(self.targets.len()) {
+            return None;
+        }
+        let (mut found, mut behind) = (Vec::new(), Vec::new());
+        for target in &self.targets {
+            let distance = target.outline.distance_squared(tip);
+            let other = shapes.get(target.index)?;
+            let is_near = distance <= NEAR * NEAR;
+            if target.index == index || other.pointer.is_some() || !is_near {
+                continue;
+            }
+            let is_behind = target.area > bubble.area() && target.outline.contains(bubble.center);
+            let place = (distance, target.area, target.index);
+            match other.kind {
+                _ if !is_behind => found.push(place),
+                // Such as a map with notes on it.
+                ShapeKind::Picture => behind.push(place),
+                _ => {}
+            }
+        }
+        if found.is_empty() {
+            found = behind;
+        }
+        let found = nearest(found);
+        found.first()?;
+        let id = ids.get(index)?;
+        Some(Edge {
+            id: id.clone(),
+            kind: EdgeKind::PointsAt,
+            origin: EdgeOrigin::Callout,
+            arrow: Arrow::Forward,
+            label: None,
+            from: End {
+                node: Some(id.clone()),
+                via: EndVia::Attached,
+                point: bubble.center.map(|value| value.round() as i64),
+                candidates: Vec::new(),
+            },
+            to: End::snapped(tip, found, ids),
+        })
+    }
+
     /// Edges with the text box that says what they mean, at most one for each.
     fn labels(
         &mut self,
@@ -355,13 +499,9 @@ impl Matcher<'_> {
         let shapes = &self.drawing.shapes;
         let is_blank = |shape: &Shape| shape.text.trim().is_empty();
         let outline = |index: usize| Some(Outline::new(frames.get(index)?.as_ref()?, None));
-        let is_block_arrow = |shape: &Shape| {
-            let geometry = shape.geometry.as_deref().unwrap_or_default();
-            shape.kind == ShapeKind::Shape && geometry.contains("Arrow")
-        };
         let block_arrows: Vec<_> = (0..)
             .zip(shapes)
-            .filter(|(_, shape)| is_block_arrow(shape))
+            .filter(|(_, shape)| shape.is_block_arrow())
             .filter_map(|(index, _)| outline(index))
             .collect();
         let is_panel = |target: &&Target| {
@@ -436,14 +576,33 @@ impl Matcher<'_> {
                 }
             }
         }
-        found.map(|mut found| {
-            found.sort_by(|a, b| {
-                let by_area = || a.1.total_cmp(&b.1);
-                a.0.total_cmp(&b.0).then_with(by_area).then(a.2.cmp(&b.2))
-            });
-            found.truncate(MAX_CANDIDATES);
-            found.into_iter().map(|(_, _, index)| index).collect()
-        })
+        found.map(nearest)
+    }
+}
+
+/// From distance, area and position in `Drawing::shapes`.
+fn nearest(mut found: Vec<(f64, f64, usize)>) -> Vec<usize> {
+    found.sort_by(|a, b| {
+        let by_area = || a.1.total_cmp(&b.1);
+        a.0.total_cmp(&b.0).then_with(by_area).then(a.2.cmp(&b.2))
+    });
+    found.truncate(MAX_CANDIDATES);
+    found.into_iter().map(|(_, _, index)| index).collect()
+}
+
+impl End {
+    /// `found` has positions in `Drawing::shapes`, best first.
+    fn snapped(point: [f64; 2], found: Vec<usize>, ids: &[String]) -> Self {
+        let ids = found
+            .into_iter()
+            .filter_map(|index| ids.get(index).cloned());
+        let candidates: Vec<_> = ids.collect();
+        Self {
+            node: candidates.first().cloned(),
+            via: EndVia::Snapped,
+            point: point.map(|value| value.round() as i64),
+            candidates,
+        }
     }
 }
 
@@ -468,7 +627,7 @@ impl Outline {
         const TRIANGLE_DOWN: &[[f64; 2]] = &[[-1.0, -1.0], [1.0, -1.0], [0.0, 1.0]];
         const RIGHT_TRIANGLE: &[[f64; 2]] = &[[-1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]];
         let corners = match geometry {
-            Some("ellipse" | "flowChartConnector") => None,
+            Some("ellipse" | "flowChartConnector" | "wedgeEllipseCallout" | "cloudCallout") => None,
             Some("diamond" | "flowChartDecision") => Some(DIAMOND),
             Some("triangle" | "flowChartExtract") => Some(TRIANGLE),
             Some("flowChartMerge") => Some(TRIANGLE_DOWN),
@@ -503,11 +662,40 @@ impl Outline {
         self.distance_squared(point) == 0.0
     }
 
+    /// Undoes the rotation.
+    fn turn_back(&self, [x, y]: [f64; 2]) -> [f64; 2] {
+        [x * self.cos + y * self.sin, y * self.cos - x * self.sin]
+    }
+
+    /// Where a line from this point enters and leaves the shape. `direction` has a length of 1.
+    // shortcut: every shape counts as a rectangle, use the corners when block arrows need more.
+    fn span_on(&self, point: [f64; 2], direction: [f64; 2]) -> Option<[f64; 2]> {
+        let point = self.turn_back([point[0] - self.center[0], point[1] - self.center[1]]);
+        let sides = zip3(point, self.turn_back(direction), self.half);
+        let (mut start, mut end) = (f64::NEG_INFINITY, f64::INFINITY);
+        for (position, step, half) in sides {
+            let half = half.abs();
+            if step.abs() > 1e-9 {
+                let (one, other) = ((-half - position) / step, (half - position) / step);
+                start = start.max(one.min(other));
+                end = end.min(one.max(other));
+            } else if position.abs() > half {
+                return None;
+            }
+        }
+        (start <= end).then_some([start, end])
+    }
+
+    /// At a right angle to the direction.
+    fn width_across(&self, direction: [f64; 2]) -> f64 {
+        let [x, y] = self.turn_back(direction);
+        2.0 * (self.half[0] * y).abs() + 2.0 * (self.half[1] * x).abs()
+    }
+
     /// 0 inside, and infinite when it is clear that the point is not near.
     fn distance_squared(&self, [x, y]: [f64; 2]) -> f64 {
         let [center_x, center_y] = self.center;
-        let (x, y) = (x - center_x, y - center_y);
-        let (x, y) = (x * self.cos + y * self.sin, y * self.cos - x * self.sin);
+        let [x, y] = self.turn_back([x - center_x, y - center_y]);
         let [half_x, half_y] = self.half;
         if x.abs() > half_x.abs() + NEAR || y.abs() > half_y.abs() + NEAR {
             return f64::INFINITY;
@@ -1542,6 +1730,345 @@ mod tests {
         assert_eq!(beside(139), pairs(&[("down", "t")]));
     }
 
+    fn preset(geometry: &str, id: &str, place: [i64; 4]) -> Shape {
+        Shape {
+            geometry: Some(geometry.into()),
+            ..blank(id, place)
+        }
+    }
+
+    fn turned(shape: Shape, degrees: i64) -> Shape {
+        Shape {
+            transform: shape.transform.map(|transform| Transform {
+                rotation: degrees * 60_000,
+                ..transform
+            }),
+            ..shape
+        }
+    }
+
+    /// Edges that are not lines, as in `a > b`.
+    fn implied(shapes: Vec<Shape>) -> Vec<String> {
+        let count = shapes.len();
+        let found = connect(shapes);
+        assert_eq!(found.codes, []);
+        assert_eq!(found.nodes.len(), count);
+        let edges = found.edges.iter().map(|edge| {
+            let [from, to] = [&edge.from, &edge.to].map(|end| end.node.as_deref().unwrap());
+            let sign = match edge.arrow {
+                Arrow::Forward => ">",
+                Arrow::Both => "<>",
+                other => panic!("{other:?}"),
+            };
+            format!("{from} {sign} {to}")
+        });
+        edges.collect()
+    }
+
+    #[test]
+    fn a_block_arrow_connects_the_shapes_at_its_ends() {
+        let arrow = Shape {
+            text: " 公開\n".into(),
+            ..preset("rightArrow", "arrow", [120, 30, 160, 40])
+        };
+        let shapes = vec![
+            boxed("a", [0, 0, 100, 100]),
+            arrow,
+            boxed("b", [300, 0, 100, 100]),
+            boxed("far", [310, 0, 100, 100]),
+        ];
+        let found = connect(shapes.clone());
+        assert_eq!(found.nodes.len(), 4);
+        let end = |points: [i64; 2], nodes: &[&str]| End {
+            node: Some(nodes[0].into()),
+            via: EndVia::Snapped,
+            point: points.map(|value| value * UNIT),
+            candidates: nodes.iter().map(|&node| node.into()).collect(),
+        };
+        let edge = Edge {
+            id: "arrow".into(),
+            kind: EdgeKind::Connects,
+            origin: EdgeOrigin::BlockArrow,
+            arrow: Arrow::Forward,
+            label: Some(Label {
+                text: " 公開\n".into(),
+                node: "arrow".into(),
+                via: LabelVia::Own,
+            }),
+            from: end([120, 50], &["a"]),
+            to: end([280, 50], &["b", "far"]),
+        };
+        assert_eq!(found.edges, [edge]);
+        let without_text = |mut shape: Shape| {
+            shape.text = " ".into();
+            shape
+        };
+        let found = connect(shapes.into_iter().map(without_text).collect());
+        assert_eq!(found.edges[0].label, None);
+    }
+
+    #[test]
+    fn directions_of_block_arrows() {
+        let place = [120, 120, 60, 60];
+        let sides = || {
+            vec![
+                boxed("left", [0, 100, 100, 100]),
+                boxed("right", [200, 100, 100, 100]),
+                boxed("top", [100, 0, 100, 100]),
+                boxed("bottom", [100, 200, 100, 100]),
+            ]
+        };
+        let edges = |shape: Shape| {
+            let mut shapes = sides();
+            shapes.push(shape);
+            implied(shapes)
+        };
+        for (geometry, expected) in [
+            ("rightArrow", "left > right"),
+            ("stripedRightArrow", "left > right"),
+            ("notchedRightArrow", "left > right"),
+            ("leftArrow", "right > left"),
+            ("upArrow", "bottom > top"),
+            ("downArrow", "top > bottom"),
+            ("leftRightArrow", "left <> right"),
+            ("upDownArrow", "top <> bottom"),
+        ] {
+            assert_eq!(edges(preset(geometry, "arrow", place)), [expected]);
+        }
+        for geometry in [
+            "bentUpArrow",
+            "circularArrow",
+            "chevron",
+            "homePlate",
+            "rect",
+        ] {
+            assert_eq!(edges(preset(geometry, "arrow", place)), [""; 0]);
+        }
+        let right = || preset("rightArrow", "arrow", place);
+        assert_eq!(edges(turned(right(), 90)), ["top > bottom"]);
+        assert_eq!(edges(turned(right(), 180)), ["right > left"]);
+        let mut flipped = right();
+        flipped.transform.as_mut().unwrap().flip_horizontal = true;
+        assert_eq!(edges(flipped), ["right > left"]);
+
+        let diagonal = |x, y| {
+            implied(vec![
+                boxed("a", [10, 10, 100, 100]),
+                turned(right(), 45),
+                boxed("b", [x, y, 100, 100]),
+            ])
+        };
+        assert_eq!(diagonal(190, 190), ["a > b"]);
+        // The arrow passes the corner, although it is close.
+        assert_eq!(diagonal(190, 60), [""; 0]);
+    }
+
+    #[test]
+    fn a_block_arrow_needs_a_different_shape_at_each_end() {
+        let arrow = || preset("rightArrow", "arrow", [120, 30, 160, 40]);
+        let with = |more: Vec<Shape>| {
+            let mut shapes = vec![boxed("a", [0, 0, 100, 100]), arrow()];
+            shapes.extend(more);
+            implied(shapes)
+        };
+        assert_eq!(with(vec![]), [""; 0]);
+        assert_eq!(with(vec![boxed("b", [310, 0, 100, 100])]), ["a > b"]);
+        assert_eq!(with(vec![boxed("b", [311, 0, 100, 100])]), [""; 0]);
+        // Beside the way of the arrow.
+        assert_eq!(with(vec![boxed("b", [290, 51, 100, 100])]), [""; 0]);
+        // Far less than half as wide as the arrow, and then just wide enough.
+        let half = |height| boxed("b", [290, 45, 100, height]);
+        assert_eq!(with(vec![half(19)]), [""; 0]);
+        assert_eq!(with(vec![half(20)]), ["a > b"]);
+        let upright = |width| {
+            implied(vec![
+                boxed("a", [0, 0, 100, 100]),
+                preset("downArrow", "arrow", [30, 120, 40, 160]),
+                boxed("b", [45, 290, width, 100]),
+            ])
+        };
+        assert_eq!(upright(19), [""; 0]);
+        assert_eq!(upright(20), ["a > b"]);
+        // Text without a frame, and another arrow.
+        assert_eq!(with(vec![text_box("b", [290, 0, 100, 100])]), [""; 0]);
+        let other = preset("downArrow", "b", [290, 0, 100, 100]);
+        assert_eq!(with(vec![other]), [""; 0]);
+
+        // Under up to half of the arrow, but not more.
+        assert_eq!(with(vec![boxed("b", [201, 0, 100, 100])]), ["a > b"]);
+        assert_eq!(with(vec![boxed("b", [199, 0, 100, 100])]), [""; 0]);
+        // Under the arrow only.
+        assert_eq!(with(vec![boxed("b", [210, 0, 70, 100])]), [""; 0]);
+        // A panel behind everything, and one that is at both ends.
+        let panel = boxed("b", [-10, -10, 500, 500]);
+        assert_eq!(with(vec![panel.clone()]), [""; 0]);
+        assert_eq!(implied(vec![panel, arrow()]), [""; 0]);
+
+        // A box in a panel, when both are close enough to touch the arrow.
+        let both = |left| {
+            vec![
+                boxed("b", [280, 0, 200, 100]),
+                boxed("inner", [left, 20, 50, 60]),
+            ]
+        };
+        assert_eq!(with(both(290)), ["a > inner"]);
+        assert_eq!(with(both(291)), ["a > b"]);
+    }
+
+    #[test]
+    fn a_block_arrow_that_is_not_drawn_or_has_no_length_is_not_an_edge() {
+        let shapes = |arrow| {
+            vec![
+                boxed("a", [0, 0, 100, 100]),
+                arrow,
+                boxed("b", [120, 0, 100, 100]),
+            ]
+        };
+        let arrow = preset("rightArrow", "arrow", [100, 30, 20, 40]);
+        assert_eq!(implied(shapes(arrow.clone())), ["a > b"]);
+        let hidden = Shape {
+            fill: Some(Fill::None),
+            ..arrow.clone()
+        };
+        assert_eq!(implied(shapes(hidden)), [""; 0]);
+        let picture = Shape {
+            kind: ShapeKind::Picture,
+            ..arrow
+        };
+        assert_eq!(implied(shapes(picture)), [""; 0]);
+        let flat = preset("rightArrow", "arrow", [110, 30, 0, 40]);
+        assert_eq!(implied(shapes(flat)), [""; 0]);
+    }
+
+    /// The pointer ends at this point.
+    fn bubble(place: [i64; 4], [x, y]: [i64; 2]) -> Shape {
+        let [left, top, width, height] = place;
+        let from_center =
+            |point: i64, start: i64, size: i64| (2 * (point - start) - size) * 50_000 / size;
+        Shape {
+            pointer: Some([from_center(x, left, width), from_center(y, top, height)]),
+            ..preset("wedgeRectCallout", "bubble", place)
+        }
+    }
+
+    fn picture(id: &str, place: [i64; 4]) -> Shape {
+        Shape {
+            kind: ShapeKind::Picture,
+            fill: None,
+            ..blank(id, place)
+        }
+    }
+
+    #[test]
+    fn a_speech_bubble_points_at_a_shape() {
+        let found = connect(vec![
+            boxed("a", [0, 0, 100, 100]),
+            bubble([200, 0, 100, 100], [110, 50]),
+        ]);
+        let edge = Edge {
+            id: "bubble".into(),
+            kind: EdgeKind::PointsAt,
+            origin: EdgeOrigin::Callout,
+            arrow: Arrow::Forward,
+            label: None,
+            from: End {
+                node: Some("bubble".into()),
+                via: EndVia::Attached,
+                point: [250 * UNIT, 50 * UNIT],
+                candidates: vec![],
+            },
+            to: End {
+                node: Some("a".into()),
+                via: EndVia::Snapped,
+                point: [110 * UNIT, 50 * UNIT],
+                candidates: vec!["a".into()],
+            },
+        };
+        assert_eq!(found.edges, [edge]);
+        assert_eq!(found.nodes.len(), 2);
+    }
+
+    #[test]
+    fn what_a_speech_bubble_can_point_at() {
+        let place = [200, 0, 100, 100];
+        let at = |point, target| implied(vec![target, bubble(place, point)]);
+        assert_eq!(at([110, 50], boxed("a", [0, 0, 100, 100])), ["bubble > a"]);
+        assert_eq!(at([111, 50], boxed("a", [0, 0, 100, 100])), [""; 0]);
+        assert_eq!(at([50, 50], text_box("a", [0, 0, 100, 100])), [""; 0]);
+        let other = Shape {
+            id: "a".into(),
+            ..bubble([0, 0, 100, 100], [50, 50])
+        };
+        assert_eq!(at([50, 50], other), [""; 0]);
+        let shapes = vec![
+            boxed("a", [0, 0, 100, 100]),
+            Shape {
+                kind: ShapeKind::Picture,
+                ..bubble(place, [50, 50])
+            },
+        ];
+        assert_eq!(implied(shapes), [""; 0]);
+        // Without a pointer: the tip is inside the bubble.
+        assert_eq!(at([210, 10], boxed("a", [150, 0, 100, 100])), [""; 0]);
+        // Outside of the ellipse, although inside the box around it.
+        for geometry in ["wedgeEllipseCallout", "cloudCallout"] {
+            let round = Shape {
+                geometry: Some(geometry.into()),
+                ..bubble(place, [205, 5])
+            };
+            let shapes = vec![boxed("a", [150, 0, 60, 10]), round];
+            assert_eq!(implied(shapes), ["bubble > a"]);
+        }
+        let mut flipped = bubble(place, [50, 50]);
+        flipped.transform.as_mut().unwrap().flip_horizontal = true;
+        let shapes = vec![boxed("a", [400, 0, 100, 100]), flipped];
+        assert_eq!(implied(shapes), ["bubble > a"]);
+    }
+
+    #[test]
+    fn a_speech_bubble_on_a_picture_points_at_the_picture() {
+        let behind = [0, 0, 500, 500];
+        let on = |shapes: Vec<Shape>| {
+            let mut shapes = shapes;
+            shapes.push(bubble([200, 0, 100, 100], [100, 50]));
+            implied(shapes)
+        };
+        assert_eq!(on(vec![picture("map", behind)]), ["bubble > map"]);
+        // A panel behind the bubble is not what it is about.
+        assert_eq!(on(vec![boxed("panel", behind)]), [""; 0]);
+        // Anything else comes first, even when it is not as close.
+        let near = boxed("near", [0, 0, 91, 100]);
+        assert_eq!(on(vec![picture("map", behind), near]), ["bubble > near"]);
+        // Smaller than the bubble, so it is not behind it.
+        let small = boxed("small", [95, 45, 160, 10]);
+        assert_eq!(on(vec![small]), ["bubble > small"]);
+    }
+
+    #[test]
+    fn block_arrows_and_speech_bubbles_stop_at_the_limit() {
+        let shapes = || {
+            vec![
+                boxed("a", [0, 0, 100, 100]),
+                boxed("b", [200, 0, 100, 100]),
+                preset("rightArrow", "arrow", [100, 30, 100, 40]),
+                bubble([0, 200, 100, 100], [50, 100]),
+            ]
+        };
+        // Four targets for each, and a name for the arrow and the bubble.
+        let enough = 1_000 - {
+            let mut left = 1_000;
+            let found = connect_with(shapes(), &mut left);
+            assert_eq!((found.edges.len(), found.codes), (2, vec![]));
+            left
+        };
+        let mut left = enough;
+        assert_eq!(connect_with(shapes(), &mut left).codes, []);
+        let mut left = enough - 1;
+        let found = connect_with(shapes(), &mut left);
+        assert_eq!(found.codes, [WarningCode::TooManyComparisons]);
+        assert_eq!((found.edges.len(), found.nodes.len()), (1, 4));
+    }
+
     #[test]
     fn labels_stop_at_the_limit() {
         let shapes = || {
@@ -1640,6 +2167,9 @@ mod tests {
             assert!(hit(drawn(geometry, place, turn), [100, -58]), "{geometry}");
             assert!(!hit(drawn(geometry, place, turn), [5, 50]), "{geometry}");
         }
+        let slanted = |it: &mut Transform| it.rotation = 45 * 60_000;
+        assert!(hit(drawn("rect", [0, 0, 200, 20], slanted), [165, 75]));
+        assert!(!hit(drawn("rect", [0, 0, 200, 20], slanted), [165, -55]));
         // Between the diamond and the ellipse around it.
         assert!(hit(drawn("ellipse", place, same), [35, 20]));
         assert!(!hit(drawn("diamond", place, same), [35, 20]));

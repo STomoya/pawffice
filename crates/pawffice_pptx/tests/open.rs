@@ -5,7 +5,7 @@ use std::io::{Cursor, ErrorKind, Write};
 use std::path::PathBuf;
 
 use pawffice_core::{
-    EndVia, Error as FileError, Graph, Limits, Node, NodeKind, PageKind, WarningCode,
+    EdgeOrigin, EndVia, Error as FileError, Graph, Limits, Node, NodeKind, PageKind, WarningCode,
 };
 use pawffice_pptx::{Error, Options, read_bytes, read_path};
 use zip::ZipWriter;
@@ -877,13 +877,13 @@ fn nodes_of_the_sample_deck() {
     assert_eq!(count(NodeKind::Group), 44);
     assert_eq!(count(NodeKind::Table), 9);
     assert_eq!(count(NodeKind::SmartArt), 5);
-    let edges = graph
-        .pages
-        .iter()
-        .map(|page| page.edges.len())
-        .sum::<usize>();
+    let edges: Vec<_> = graph.pages.iter().flat_map(|page| &page.edges).collect();
+    let made_from = |origin| edges.iter().filter(|edge| edge.origin == origin).count();
+    assert_eq!(made_from(EdgeOrigin::BlockArrow), 33);
+    assert_eq!(made_from(EdgeOrigin::Callout), 7);
     // Every connector is an edge or a divider.
-    assert_eq!(edges + count(NodeKind::Divider), 77);
+    let lines = made_from(EdgeOrigin::Connector) + made_from(EdgeOrigin::LineShape);
+    assert_eq!(lines + count(NodeKind::Divider), 77);
     assert_eq!(nodes.len(), 960 + count(NodeKind::Divider));
     assert_eq!(nodes.iter().filter(|node| node.label.is_some()).count(), 11);
     assert!(graph.pages.iter().all(|page| page.warnings.is_empty()));

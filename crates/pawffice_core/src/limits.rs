@@ -14,9 +14,9 @@ pub struct Limits {
     /// Nesting depth of groups in a drawing.
     pub group_depth: usize,
     /// Number of shapes in one drawing, with the rows and cells of its tables, and also of values and
-    /// categories in one chart. They take far more memory than their XML.
+    /// categories in one chart, or of texts, shapes and links in one SmartArt graphic. They take far more memory than their XML.
     pub shapes: usize,
-    /// The same for all drawings and charts together.
+    /// The same for all drawings, charts and SmartArt together.
     pub total_shapes: usize,
     /// Pairs of shapes compared to match arrows, names and labels by position, in all drawings together.
     pub comparisons: usize,

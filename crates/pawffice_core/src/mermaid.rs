@@ -39,18 +39,31 @@ fn draw(page: &Page) -> Mermaid {
             continue;
         };
         // Mermaid 10 cannot draw a line from a subgraph to itself, and fails for the whole diagram.
-        if *kind == NodeKind::Group && from == to {
+        if matches!(kind, NodeKind::Group | NodeKind::SmartArt) && from == to {
             continue;
         }
         shown.extend([from, to]);
         lines.push(line(edge, &id(from), &id(to)));
     }
+    let mut boxes: BTreeMap<&str, Option<&str>> = BTreeMap::new();
+    for node in &page.nodes {
+        let parent = node.parent.as_deref();
+        let around = match parent.and_then(|parent| kinds.get(parent)) {
+            None | Some(NodeKind::Group | NodeKind::SmartArt) => parent,
+            // The text above it in a SmartArt graphic, which is in the same box.
+            _ => parent.and_then(|parent| boxes.get(parent).copied().flatten()),
+        };
+        boxes.insert(&node.id, around);
+    }
+    let around = |node: &Node| boxes.get(&*node.id).copied().flatten();
+    let mut with_content = BTreeSet::new();
     // A group comes before the nodes in it.
     for node in page.nodes.iter().rev() {
-        if let Some(parent) = &node.parent
+        if let Some(parent) = around(node)
             && shown.contains(&*node.id)
         {
             shown.insert(parent);
+            with_content.insert(parent);
         }
     }
 
@@ -61,16 +74,18 @@ fn draw(page: &Page) -> Mermaid {
             nodes_left_out += 1;
             continue;
         }
-        while open
-            .pop_if(|group| node.parent.as_deref() != Some(group))
-            .is_some()
-        {
+        while open.pop_if(|group| around(node) != Some(group)).is_some() {
             text += &"    ".repeat(open.len() + 1);
             text += "end\n";
         }
         text += &"    ".repeat(open.len() + 1);
         let id = id(&node.id);
-        if node.kind == NodeKind::Group {
+        let is_box = match node.kind {
+            NodeKind::Group => true,
+            NodeKind::SmartArt => with_content.contains(&*node.id),
+            _ => false,
+        };
+        if is_box {
             text += &format!("subgraph {id}[\" \"]\n");
             open.push(&node.id);
         } else {
@@ -346,6 +361,40 @@ mod tests {
         let diagram = drawn(nodes, vec![link("g", "g"), link("b", "b")]);
         assert_eq!(lines(&diagram), ["b[\"b\"]", "b --> b"]);
         assert_eq!((diagram.nodes_left_out, diagram.edges_left_out), (2, 1));
+    }
+
+    #[test]
+    fn the_texts_of_smartart_are_in_a_box() {
+        let nodes = vec![
+            node("s", NodeKind::SmartArt, "", None),
+            shape("a", Some("s")),
+            shape("b", Some("a")),
+            shape("c", Some("b")),
+            shape("d", Some("s")),
+            shape("x", None),
+        ];
+        // The text above another one is not a box.
+        let edges = vec![link("b", "c"), link("x", "s"), link("s", "s")];
+        let diagram = drawn(nodes.clone(), edges);
+        assert_eq!(
+            lines(&diagram),
+            [
+                "subgraph s[\" \"]",
+                "b[\"b\"]",
+                "c[\"c\"]",
+                "end",
+                "x[\"x\"]",
+                "b --> c",
+                "x --> s",
+            ]
+        );
+        assert_eq!((diagram.nodes_left_out, diagram.edges_left_out), (2, 1));
+        let diagram = drawn(nodes, vec![link("x", "s")]);
+        assert_eq!(
+            lines(&diagram),
+            ["s[\"#40;smartart#41;\"]", "x[\"x\"]", "x --> s"]
+        );
+        assert_eq!(diagram.nodes_left_out, 4);
     }
 
     #[test]

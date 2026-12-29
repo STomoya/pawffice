@@ -244,7 +244,7 @@ impl Drawing {
         groups
     }
 
-    fn is_visible(&self, shape: &Shape) -> bool {
+    pub(crate) fn is_visible(&self, shape: &Shape) -> bool {
         let mut fill = shape.fill;
         let mut parent = shape.parent;
         while let (Some(Fill::Group), Some(group)) =

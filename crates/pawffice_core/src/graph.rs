@@ -64,13 +64,14 @@ pub struct Node {
     /// Unique in the file. Only the reader crate gives it a meaning.
     pub id: String,
     pub kind: NodeKind,
-    /// The preset name from the file, unchanged. `None` for anything without a preset.
+    /// The preset name from the file, unchanged. For SmartArt, the name of its layout. `None` for
+    /// anything without one.
     pub geometry: Option<String>,
     /// The shape's own text, with `\n` for each new paragraph or line break.
     pub text: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub struck: Vec<TextRange>,
-    /// ID of the group the node is in.
+    /// ID of the group or SmartArt graphic the node is in, or of the text above it in the graphic.
     pub parent: Option<String>,
     /// x, y, width and height on the page, before rotation.
     pub bbox: [i64; 4],

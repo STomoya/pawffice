@@ -35,20 +35,24 @@ impl Drawing {
 
     pub(crate) fn frame(&self, shape: &Shape) -> Option<Frame> {
         let own = shape.transform?;
-        let mut frame = Frame {
+        let frame = Frame {
             center: center(&own),
             size: own.size.map(length),
             rotation: own.rotation.rem_euclid(FULL_TURN),
             flip: [own.flip_horizontal, own.flip_vertical],
         };
-        let mut parent = shape.parent;
+        Some(self.in_groups(frame, shape.parent))
+    }
+
+    /// Moves a shape from the coordinates inside a group to those of the page.
+    pub(crate) fn in_groups(&self, mut frame: Frame, mut parent: Option<usize>) -> Frame {
         while let Some(group) = parent.and_then(|index| self.shapes.get(index)) {
             parent = group.parent;
             if let Some(transform) = &group.transform {
                 frame.apply_group(transform);
             }
         }
-        Some(frame)
+        frame
     }
 }
 

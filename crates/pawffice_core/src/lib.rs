@@ -10,6 +10,7 @@ mod mermaid;
 mod package;
 mod position;
 mod relationships;
+mod smartart;
 mod xml;
 
 pub use drawing::{Drawing, Fill, Placeholder, Shape, ShapeKind, Transform};
@@ -23,4 +24,5 @@ pub use mermaid::Mermaid;
 pub use package::Package;
 pub use position::Position;
 pub use relationships::{Relationship, Relationships};
+pub use smartart::SmartArt;
 pub use xml::{XmlEvent, XmlReader, attribute, prefixed_attribute};

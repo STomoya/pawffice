@@ -73,7 +73,7 @@ def test_to_mermaid_returns_one_diagram_for_each_page(graph: pawffice.Graph) -> 
     assert all(diagram.text.startswith('flowchart LR\n') for diagram in diagrams)
     assert 's8_35 --> s8_36' in diagrams[0].text
     left_out = [(diagram.nodes_left_out, diagram.edges_left_out) for diagram in diagrams]
-    assert left_out == [(20, 0), (15, 2), (62, 0)]
+    assert left_out == [(19, 0), (15, 2), (62, 0)]
 
 
 def test_warnings_of_the_file(graph: pawffice.Graph, damaged_deck: bytes) -> None:

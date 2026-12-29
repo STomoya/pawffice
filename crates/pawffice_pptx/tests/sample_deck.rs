@@ -103,7 +103,9 @@ fn lines(edge: &Edge) -> [String; 2] {
 fn edges_match_the_answer_key() {
     for (page, key) in ANSWER_KEY {
         let edges: Vec<_> = sample(&[page]).pages.remove(0).edges;
-        let found: Vec<_> = edges.iter().map(lines).collect();
+        // The key only has arrows drawn on the slide itself.
+        let is_drawn = |edge: &&Edge| edge.origin != EdgeOrigin::SmartArt;
+        let found: Vec<_> = edges.iter().filter(is_drawn).map(lines).collect();
         let missing: Vec<_> = key
             .iter()
             .filter(|line| !found.iter().flatten().any(|found| found == *line))
@@ -182,6 +184,78 @@ fn edges_of_block_arrows_and_speech_bubbles() {
     );
 }
 
+/// Read from the text pane of each graphic, where a text is indented below its parent.
+#[test]
+fn texts_of_smartart() {
+    let outline = |page| {
+        let nodes = sample(&[page]).pages.remove(0).nodes;
+        let graphic = nodes.iter().find(|node| node.kind == NodeKind::SmartArt);
+        let graphic = graphic.unwrap();
+        let mut lines = vec![graphic.geometry.clone().unwrap()];
+        for node in &nodes {
+            let Some(parent) = &node.parent else { continue };
+            if node.id.starts_with(&format!("{}/", graphic.id)) {
+                let indent = if *parent == graphic.id { "" } else { "- " };
+                lines.push(format!("{indent}{}", node.text.replace('\n', "/")));
+            }
+        }
+        lines
+    };
+    assert_eq!(
+        outline(13),
+        [
+            "vList2",
+            "１．ひな形となる標準化されたデータの活用と普及（データモデル）",
+            "- 標準化されたデータモデルの活用による設計＋均質化された高品質なデータの整備",
+            "２．見つけやすくつなげやすいデータ連携の仕組み（プラットフォーム）",
+            "- カタログ、コネクタ、取引市場、プラットフォーム利用",
+            "３．品質が確保された、多様かつ十分な量のデータの供給（オープン化）",
+            "- 品質が確保されたデータの流用性確保",
+        ]
+    );
+    assert_eq!(
+        outline(41),
+        [
+            "StepUpProcess",
+            "見つけられること",
+            "使えること",
+            "自動処理できること",
+            "ＡＩ等で解析ができること",
+        ]
+    );
+}
+
+#[test]
+fn lines_of_smartart() {
+    let pages = sample(&[8, 13, 14, 16, 41]).pages;
+    let edges = |index: usize| {
+        let edges = pages.get(index).unwrap().edges.iter();
+        let smartart = edges.filter(|edge| edge.origin == EdgeOrigin::SmartArt);
+        smartart
+            .map(|edge| {
+                assert_eq!(
+                    (edge.from.via, edge.to.via),
+                    (EndVia::Attached, EndVia::Attached)
+                );
+                assert_eq!(edge.arrow, Arrow::None);
+                [&edge.from, &edge.to].map(|end| shape_id(end.node.as_ref().unwrap()).to_owned())
+            })
+            .collect::<Vec<_>>()
+    };
+    let spokes: Vec<_> = (2..=13)
+        .map(|spoke| ["63/t1".to_owned(), format!("63/t{spoke}")])
+        .collect();
+    assert_eq!(edges(0), spokes);
+    // A ring around the empty text in the middle.
+    assert_eq!(
+        edges(2),
+        [["4/t4", "4/t2"], ["4/t3", "4/t4"], ["4/t2", "4/t3"]]
+    );
+    for list in [1, 3, 4] {
+        assert_eq!(edges(list), [[""; 2]; 0]);
+    }
+}
+
 /// Check a changed snapshot against the slide before accepting it.
 #[test]
 fn slides_match_their_snapshots() {
@@ -212,5 +286,5 @@ fn diagrams_say_what_they_leave_out() {
         .iter()
         .map(|diagram| (diagram.page, diagram.nodes_left_out, diagram.edges_left_out))
         .collect();
-    assert_eq!(left_out, [(8, 20, 0), (11, 15, 2), (45, 62, 0)]);
+    assert_eq!(left_out, [(8, 19, 0), (11, 15, 2), (45, 62, 0)]);
 }

@@ -1,6 +1,6 @@
 use std::f64::consts::PI;
 
-use crate::{Drawing, Shape, Transform};
+use crate::{Drawing, Shape, ShapeKind, Transform};
 
 /// Where a shape is on the page.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -44,12 +44,16 @@ impl Drawing {
         Some(self.in_groups(frame, shape.parent))
     }
 
-    /// Moves a shape from the coordinates inside a group to those of the page.
+    /// Moves a shape from the coordinates inside a group or SmartArt graphic to those of the page.
     pub(crate) fn in_groups(&self, mut frame: Frame, mut parent: Option<usize>) -> Frame {
         while let Some(group) = parent.and_then(|index| self.shapes.get(index)) {
             parent = group.parent;
-            if let Some(transform) = &group.transform {
-                frame.apply_group(transform);
+            if let Some(mut transform) = group.transform {
+                // The shapes of a SmartArt graphic start at its corner.
+                if group.kind == ShapeKind::SmartArt {
+                    transform.child = Some(([0, 0], transform.size));
+                }
+                frame.apply_group(&transform);
             }
         }
         frame

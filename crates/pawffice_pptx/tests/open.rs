@@ -1650,6 +1650,36 @@ fn smartart_has_its_texts_and_lines() {
 }
 
 #[test]
+fn smartart_can_take_its_position_from_the_layout() {
+    let own = "<p:xfrm><a:off x=\"100\" y=\"200\"/><a:ext cx=\"30\" cy=\"40\"/></p:xfrm>";
+    let graphic = smartart("rId2").replace(own, "").replace(
+        "</p:nvGraphicFramePr>",
+        "<p:nvPr><p:ph idx=\"1\"/></p:nvPr></p:nvGraphicFramePr>",
+    );
+    let layout = placeholder("idx=\"1\"", Some(1000));
+    let mut parts = with_layout(&slide(&graphic), &layout, "");
+    edit(
+        &mut parts,
+        "ppt/slides/_rels/part1.xml.rels",
+        "</Relationships>",
+        "<Relationship Id=\"rId2\" Type=\"/diagramData\" Target=\"../diagrams/data.xml\"/><Relationship Id=\"rId3\" Type=\"/diagramDrawing\" Target=\"../diagrams/drawing.xml\"/></Relationships>",
+    );
+    parts.push(("ppt/diagrams/data.xml".into(), smartart_data("rId3")));
+    parts.push(("ppt/diagrams/drawing.xml".into(), smartart_drawing()));
+    let page = &read(&parts).pages[0];
+    let places: Vec<_> = page.nodes.iter().map(|node| node.bbox).collect();
+    assert_eq!(
+        places,
+        [
+            [1000, 1000, 1000, 1000],
+            [1001, 1002, 4, 6],
+            [1009, 1002, 4, 6]
+        ]
+    );
+    assert_eq!(page.edges[0].from.point, [1003, 1005]);
+}
+
+#[test]
 fn smartart_without_usable_parts_is_kept() {
     let ids = ["rId1", "rId2", "rId3", "rId4", "rId5", "rId9"];
     let mut parts = deck(&[&slide(&ids.map(smartart).concat())]);

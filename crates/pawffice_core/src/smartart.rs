@@ -433,10 +433,7 @@ mod tests {
     fn page() -> Drawing {
         drawing(vec![Shape {
             kind: ShapeKind::SmartArt,
-            transform: at([1000, 2000, 300, 400]).map(|it| Transform {
-                child: Some(([0, 0], it.size)),
-                ..it
-            }),
+            transform: at([1000, 2000, 300, 400]),
             ..Shape::default()
         }])
     }

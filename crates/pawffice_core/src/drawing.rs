@@ -301,10 +301,6 @@ impl Shape {
             }
             reader.skip_element()?;
         }
-        if let (ShapeKind::SmartArt, Some(transform)) = (self.kind, &mut self.transform) {
-            // The shapes of its own drawing start at its corner.
-            transform.child = Some(([0, 0], transform.size));
-        }
         Ok(is_complete)
     }
 

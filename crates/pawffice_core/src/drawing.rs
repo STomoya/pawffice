@@ -18,6 +18,8 @@ pub struct Shape {
     /// As written in the file, so it can be empty or used twice.
     pub id: String,
     pub name: String,
+    /// Only in the drawing of a SmartArt graphic: ID of the point that the shape stands for.
+    pub model_id: Option<String>,
     pub kind: ShapeKind,
     /// Position of the group in `Drawing::shapes`, always before the shape itself.
     pub parent: Option<usize>,
@@ -37,8 +39,8 @@ pub struct Shape {
     pub rows: Option<Vec<Vec<Cell>>>,
     /// Only for pictures: ID of the relationship to the image file.
     pub image: Option<String>,
-    /// Only for charts: ID of the relationship to the part with its data.
-    pub chart: Option<String>,
+    /// Only for charts and SmartArt: ID of the relationship to the part with the data.
+    pub data: Option<String>,
     /// `None` when the shape does not say. A placeholder can then take it from its layout.
     pub fill: Option<Fill>,
     /// Also `None` when the shape does not say.
@@ -162,6 +164,7 @@ impl Drawing {
             });
             let mut shape = Shape {
                 kind,
+                model_id: attribute(&element, "modelId"),
                 parent: groups.clone().next_back(),
                 ..Shape::default()
             };
@@ -286,7 +289,11 @@ impl Shape {
                         continue;
                     }
                     if self.kind == ShapeKind::Chart {
-                        self.chart = read_chart_link(reader)?;
+                        self.data = read_data_link(reader, "chart", "id")?;
+                        continue;
+                    }
+                    if self.kind == ShapeKind::SmartArt {
+                        self.data = read_data_link(reader, "relIds", "dm")?;
                         continue;
                     }
                 }
@@ -464,13 +471,13 @@ pub(crate) fn read_text(reader: &mut XmlReader) -> Result<(String, Vec<TextRange
 }
 
 /// ID of the relationship to the data. `reader` is inside the element around the link.
-fn read_chart_link(reader: &mut XmlReader) -> Result<Option<String>, Warning> {
+fn read_data_link(reader: &mut XmlReader, name: &str, id: &str) -> Result<Option<String>, Warning> {
     let mut link = None;
     while let Some(event) = reader.next_event()? {
         match event {
             XmlEvent::Start(element) => {
-                if link.is_none() && element.local_name().as_ref() == "chart" {
-                    link = prefixed_attribute(&element, "id");
+                if link.is_none() && element.local_name().as_ref() == name {
+                    link = prefixed_attribute(&element, id);
                 }
                 reader.skip_element()?;
             }
@@ -956,15 +963,15 @@ mod tests {
         };
         let chart = frame("<c:chart id='no' r:id='rId3'/><c:chart r:id='rId4'/>");
         assert_eq!(
-            (chart.kind, chart.chart.as_deref()),
+            (chart.kind, chart.data.as_deref()),
             (ShapeKind::Chart, Some("rId3"))
         );
         assert_eq!(
-            frame("<x:other><c:chart r:id='rId3'/></x:other>").chart,
+            frame("<x:other><c:chart r:id='rId3'/></x:other>").data,
             None
         );
         let shape = one(&sp("1", "<p:spPr><c:chart r:id='rId3'/></p:spPr>"));
-        assert_eq!(shape.chart, None);
+        assert_eq!(shape.data, None);
     }
 
     #[test]

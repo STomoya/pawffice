@@ -872,7 +872,7 @@ fn nodes_of_the_sample_deck() {
     let graph = read_path(sample(), &Options::default()).unwrap();
     let nodes: Vec<_> = graph.pages.iter().flat_map(|page| &page.nodes).collect();
     let count = |kind| nodes.iter().filter(|node| node.kind == kind).count();
-    assert_eq!(count(NodeKind::Shape), 849);
+    assert_eq!(count(NodeKind::Shape), 879);
     assert_eq!(count(NodeKind::Picture), 53);
     assert_eq!(count(NodeKind::Group), 44);
     assert_eq!(count(NodeKind::Table), 9);
@@ -881,10 +881,11 @@ fn nodes_of_the_sample_deck() {
     let made_from = |origin| edges.iter().filter(|edge| edge.origin == origin).count();
     assert_eq!(made_from(EdgeOrigin::BlockArrow), 33);
     assert_eq!(made_from(EdgeOrigin::Callout), 7);
+    assert_eq!(made_from(EdgeOrigin::SmartArt), 15);
     // Every connector is an edge or a divider.
     let lines = made_from(EdgeOrigin::Connector) + made_from(EdgeOrigin::LineShape);
     assert_eq!(lines + count(NodeKind::Divider), 77);
-    assert_eq!(nodes.len(), 960 + count(NodeKind::Divider));
+    assert_eq!(nodes.len(), 990 + count(NodeKind::Divider));
     assert_eq!(nodes.iter().filter(|node| node.label.is_some()).count(), 11);
     assert!(graph.pages.iter().all(|page| page.warnings.is_empty()));
 
@@ -1569,4 +1570,231 @@ fn an_unknown_entity_in_a_chart_warns() {
     let series = &page.nodes[0].chart.as_ref().unwrap().series[0];
     assert_eq!(series.name.as_deref(), Some("&who;"));
     assert_eq!(codes(&page.warnings), [WarningCode::XmlUnknownEntity]);
+}
+
+fn smartart(id: &str) -> String {
+    format!(
+        "<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id=\"5\"/></p:nvGraphicFramePr><p:xfrm><a:off x=\"100\" y=\"200\"/><a:ext cx=\"30\" cy=\"40\"/></p:xfrm><a:graphic><a:graphicData uri=\"x/diagram\"><d:relIds r:dm=\"{id}\"/></a:graphicData></a:graphic></p:graphicFrame>"
+    )
+}
+
+/// The text `one` with a line to the text `two` below it.
+fn smartart_data(drawing: &str) -> String {
+    let text = |id: &str| {
+        format!(
+            "<pt modelId=\"{id}\"><t><a:p><a:t>{id}</a:t></a:p></t></pt><pt modelId=\"s-{id}\" type=\"pres\"/>"
+        )
+    };
+    format!(
+        "<d:dataModel><ptLst><pt modelId=\"doc\" type=\"doc\"><prSet loTypeId=\"x/radial1\"/></pt>{}{}<pt modelId=\"line\" type=\"pres\"><prSet presAssocID=\"below\"/></pt></ptLst><cxnLst><cxn srcId=\"doc\" destId=\"one\"/><cxn srcId=\"one\" destId=\"two\" parTransId=\"below\"/><cxn type=\"presOf\" srcId=\"one\" destId=\"s-one\"/><cxn type=\"presOf\" srcId=\"two\" destId=\"s-two\"/></cxnLst><extLst><ext><dataModelExt relId=\"{drawing}\"/></ext></extLst></d:dataModel>",
+        text("one"),
+        text("two")
+    )
+}
+
+fn smartart_drawing() -> String {
+    let shape = |id: &str, x: u32| {
+        format!(
+            "<d:sp modelId=\"{id}\"><d:spPr><a:xfrm><a:off x=\"{x}\" y=\"2\"/><a:ext cx=\"4\" cy=\"6\"/></a:xfrm><a:solidFill/></d:spPr></d:sp>"
+        )
+    };
+    let shapes = shape("line", 5) + &shape("s-one", 1) + &shape("s-two", 9);
+    format!("<d:drawing><d:spTree>{shapes}</d:spTree></d:drawing>")
+}
+
+/// ID, geometry, text, parent and x of each node.
+fn outline(page: &pawffice_core::Page) -> Vec<String> {
+    let line = |node: &Node| {
+        let parent = node.parent.as_deref().unwrap_or("-");
+        let geometry = node.geometry.as_deref().unwrap_or("-");
+        let (id, text, x) = (&node.id, &node.text, node.bbox[0]);
+        format!("{id} {geometry} {text:?} in {parent} at {x}")
+    };
+    page.nodes.iter().map(line).collect()
+}
+
+#[test]
+fn smartart_has_its_texts_and_lines() {
+    let shapes = [
+        shape("x", "", "a"),
+        chart("rId3"),
+        smartart("rId1"),
+        shape("x", "", "b"),
+    ];
+    let mut parts = deck(&[&slide(&shapes.concat())]);
+    let links = [
+        ("rId3", "chartEx", "../charts/new.xml"),
+        ("rId1", "diagramData", "../diagrams/data.xml"),
+        ("rId2", "diagramDrawing", "../diagrams/drawing.xml"),
+    ];
+    link(&mut parts, 1, &links);
+    parts.push(("ppt/diagrams/data.xml".into(), smartart_data("rId2")));
+    parts.push(("ppt/diagrams/drawing.xml".into(), smartart_drawing()));
+    let page = &read(&parts).pages[0];
+    assert_eq!(
+        outline(page),
+        [
+            "s1/2 - \"a\" in - at 1",
+            "s1/5 - \"\" in - at 1",
+            "s1/5-2 radial1 \"\" in - at 100",
+            "s1/5-2/t1 - \"one\" in s1/5-2 at 101",
+            "s1/5-2/t2 - \"two\" in s1/5-2/t1 at 109",
+            "s1/2-2 - \"b\" in - at 1",
+        ]
+    );
+    let [edge] = &page.edges[..] else { panic!() };
+    let ends = [&edge.from, &edge.to].map(|end| end.node.as_deref().unwrap());
+    assert_eq!((&*edge.id, ends), ("s1/5-2/e1", ["s1/5-2/t1", "s1/5-2/t2"]));
+    assert_eq!(edge.origin, EdgeOrigin::SmartArt);
+    assert_eq!(codes(&page.warnings), []);
+}
+
+#[test]
+fn smartart_can_take_its_position_from_the_layout() {
+    let own = "<p:xfrm><a:off x=\"100\" y=\"200\"/><a:ext cx=\"30\" cy=\"40\"/></p:xfrm>";
+    let graphic = smartart("rId2").replace(own, "").replace(
+        "</p:nvGraphicFramePr>",
+        "<p:nvPr><p:ph idx=\"1\"/></p:nvPr></p:nvGraphicFramePr>",
+    );
+    let layout = placeholder("idx=\"1\"", Some(1000));
+    let mut parts = with_layout(&slide(&graphic), &layout, "");
+    edit(
+        &mut parts,
+        "ppt/slides/_rels/part1.xml.rels",
+        "</Relationships>",
+        "<Relationship Id=\"rId2\" Type=\"/diagramData\" Target=\"../diagrams/data.xml\"/><Relationship Id=\"rId3\" Type=\"/diagramDrawing\" Target=\"../diagrams/drawing.xml\"/></Relationships>",
+    );
+    parts.push(("ppt/diagrams/data.xml".into(), smartart_data("rId3")));
+    parts.push(("ppt/diagrams/drawing.xml".into(), smartart_drawing()));
+    let page = &read(&parts).pages[0];
+    let places: Vec<_> = page.nodes.iter().map(|node| node.bbox).collect();
+    assert_eq!(
+        places,
+        [
+            [1000, 1000, 1000, 1000],
+            [1001, 1002, 4, 6],
+            [1009, 1002, 4, 6]
+        ]
+    );
+    assert_eq!(page.edges[0].from.point, [1003, 1005]);
+}
+
+#[test]
+fn smartart_without_usable_parts_is_kept() {
+    let ids = ["rId1", "rId2", "rId3", "rId4", "rId5", "rId9"];
+    let mut parts = deck(&[&slide(&ids.map(smartart).concat())]);
+    let links = [
+        ("rId1", "diagramData", "../diagrams/no-link.xml"),
+        ("rId2", "diagramData", "../diagrams/no-part.xml"),
+        ("rId3", "diagramData", "../diagrams/no-shapes.xml"),
+        ("rId4", "diagramData", "../diagrams/none.xml"),
+        ("rId5", "diagramData", "../diagrams/wrong.xml"),
+        ("rId6", "diagramDrawing", "../diagrams/none.xml"),
+        ("rId7", "diagramDrawing", "../diagrams/empty.xml"),
+    ];
+    link(&mut parts, 1, &links);
+    for (name, content) in [
+        ("no-link", smartart_data("rId8")),
+        ("no-part", smartart_data("rId6")),
+        ("no-shapes", smartart_data("rId7")),
+        ("wrong", slide("")),
+        ("empty", "<d:drawing><d:spTree/></d:drawing>".into()),
+    ] {
+        parts.push((format!("ppt/diagrams/{name}.xml"), content));
+    }
+    let page = &read(&parts).pages[0];
+    let texts: Vec<_> = page
+        .nodes
+        .iter()
+        .filter(|node| node.kind == NodeKind::Shape)
+        .collect();
+    assert_eq!(texts.len(), 6);
+    assert!(texts.iter().all(|node| node.bbox == [100, 200, 30, 40]));
+    assert_eq!(page.nodes.len(), 6 + 6);
+    assert_eq!(page.edges, []);
+    let warnings: Vec<_> = page
+        .warnings
+        .iter()
+        .map(|warning| (warning.code, warning.part.as_deref().unwrap()))
+        .collect();
+    assert_eq!(
+        warnings,
+        [
+            (WarningCode::PartMissing, "ppt/diagrams/none.xml"),
+            (WarningCode::PartMissing, "ppt/diagrams/none.xml"),
+            (WarningCode::XmlMalformed, "ppt/diagrams/wrong.xml"),
+            (WarningCode::PartMissing, "ppt/slides/part1.xml"),
+            (WarningCode::SmartArtShapesMissing, "ppt/slides/part1.xml"),
+        ]
+    );
+    assert!(page.warnings[3].message.starts_with("1 SmartArt"));
+    assert!(page.warnings[4].message.starts_with("3 SmartArt"));
+}
+
+#[test]
+fn graphics_that_share_their_parts_warn_once_for_each_part() {
+    let mut parts = deck(&[&slide(&(smartart("rId1") + &smartart("rId1")))]);
+    let links = [
+        ("rId1", "diagramData", "../diagrams/data.xml"),
+        ("rId2", "diagramDrawing", "../diagrams/drawing.xml"),
+    ];
+    link(&mut parts, 1, &links);
+    let unknown = |xml: String, end: &str| xml.replace(end, &format!("&unknown;{end}"));
+    let data = unknown(smartart_data("rId2"), "</d:dataModel>");
+    let drawing = unknown(smartart_drawing(), "</d:drawing>");
+    parts.push(("ppt/diagrams/data.xml".into(), data));
+    parts.push(("ppt/diagrams/drawing.xml".into(), drawing));
+    let page = &read(&parts).pages[0];
+    assert_eq!(page.edges.len(), 2);
+    let mut named: Vec<_> = page
+        .warnings
+        .iter()
+        .map(|warning| (warning.code, warning.part.as_deref().unwrap()))
+        .collect();
+    named.sort_unstable();
+    assert_eq!(
+        named,
+        [
+            (WarningCode::XmlUnknownEntity, "ppt/diagrams/data.xml"),
+            (WarningCode::XmlUnknownEntity, "ppt/diagrams/drawing.xml"),
+        ]
+    );
+}
+
+#[test]
+fn smartart_counts_towards_the_shapes_of_all_slides() {
+    let content = slide(&smartart("rId1"));
+    let mut parts = deck(&[&content, &content]);
+    for slide in [1, 2] {
+        let links = [
+            ("rId1", "diagramData", "../diagrams/data.xml"),
+            ("rId2", "diagramDrawing", "../diagrams/drawing.xml"),
+        ];
+        link(&mut parts, slide, &links);
+    }
+    parts.push(("ppt/diagrams/data.xml".into(), smartart_data("rId2")));
+    parts.push(("ppt/diagrams/drawing.xml".into(), smartart_drawing()));
+    let read = |total_shapes| {
+        let limits = Limits {
+            total_shapes,
+            ..Limits::default()
+        };
+        let options = Options {
+            limits,
+            ..Options::default()
+        };
+        read_bytes(&pack(&parts), &options).unwrap()
+    };
+    // For each slide a node, 6 points, 4 links and 3 shapes.
+    let graph = read(28);
+    assert!(graph.pages.iter().all(|page| page.warnings.is_empty()));
+    assert!(graph.pages.iter().all(|page| page.edges.len() == 1));
+    let page = &read(27).pages[1];
+    assert_eq!(codes(&page.warnings), [WarningCode::TooManyShapes]);
+    assert_eq!((page.nodes.len(), page.edges.len()), (3, 1));
+    let page = &read(22).pages[1];
+    assert_eq!(
+        page.warnings[0].part.as_deref(),
+        Some("ppt/diagrams/data.xml")
+    );
 }

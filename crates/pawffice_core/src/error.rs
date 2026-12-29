@@ -53,6 +53,9 @@ pub enum WarningCode {
     ConnectorTargetMissing,
     /// The ends and names after the limit are not matched by their position.
     TooManyComparisons,
+    /// The texts of such graphics are read, but not their positions and the lines between them.
+    #[serde(rename = "smartart_shapes_missing")]
+    SmartArtShapesMissing,
 }
 
 /// The same text as in the JSON.

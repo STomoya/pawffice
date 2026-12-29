@@ -42,6 +42,8 @@ pub fn check(data: &[u8]) {
     };
     assert!(charts.map(size).sum::<usize>() <= options.limits.total_shapes);
     for page in &graph.pages {
+        let edges: BTreeSet<_> = page.edges.iter().map(|edge| &edge.id).collect();
+        assert_eq!(edges.len(), page.edges.len());
         let known = |id: &String| page.nodes.iter().any(|node| node.id == *id);
         for end in page.edges.iter().flat_map(|edge| [&edge.from, &edge.to]) {
             assert!(end.node.iter().chain(&end.candidates).all(known));

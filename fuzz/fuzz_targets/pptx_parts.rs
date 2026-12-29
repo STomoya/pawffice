@@ -13,7 +13,7 @@ mod open_pptx;
 const MAIN: &str = r#"<Relationships><Relationship Id="r1" Type="/officeDocument" Target="ppt/p.xml"/></Relationships>"#;
 
 /// The input holds these parts in this order, with a form feed between them, which XML never has.
-const NAMES: [&str; 9] = [
+const NAMES: [&str; 11] = [
     "ppt/p.xml",
     "ppt/_rels/p.xml.rels",
     "ppt/s.xml",
@@ -23,6 +23,8 @@ const NAMES: [&str; 9] = [
     "ppt/m.xml",
     "ppt/n.xml",
     "ppt/c.xml",
+    "ppt/d.xml",
+    "ppt/g.xml",
 ];
 
 libfuzzer_sys::fuzz_target!(|data: &[u8]| {

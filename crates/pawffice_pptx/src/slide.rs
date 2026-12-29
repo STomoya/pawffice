@@ -2,7 +2,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Seek};
 
 use pawffice_core::{
-    Chart, Drawing, NodeKind, Page, PageKind, Relationships, Shape, ShapeKind, Warning, WarningCode,
+    Drawing, Edge, Node, NodeKind, Page, PageKind, Relationships, Shape, ShapeKind, SmartArt,
+    Warning, WarningCode,
 };
 
 use crate::layout::{Part, Parts, exceeds_total_size};
@@ -36,6 +37,7 @@ pub(crate) fn read<R: Read + Seek>(
     let mut images = Images::default();
     let mut notes = None;
     let mut charts = Vec::new();
+    let mut smartarts = Vec::new();
     match parts.relationships(part) {
         Ok(links) => {
             if needs_layout
@@ -52,25 +54,28 @@ pub(crate) fn read<R: Read + Seek>(
             {
                 notes = read_notes(parts, part, &mut drawing.warnings);
             }
-            charts = read_charts(parts, &mut drawing, &links, part);
+            let kind = (ShapeKind::Chart, "chart", "charts");
+            charts = read_data(parts, &mut drawing, &links, part, kind, Parts::chart);
+            smartarts = read_smartarts(parts, &mut drawing, &links, part);
         }
         // A slide that links to nothing needs no such part.
         Err(warning) => {
             let has_links = drawing
                 .shapes
                 .iter()
-                .any(|shape| shape.image.is_some() || shape.chart.is_some());
+                .any(|shape| shape.image.is_some() || shape.data.is_some());
             if needs_layout || has_links || warning.code != WarningCode::PartMissing {
                 drawing.warnings.push(warning);
             }
         }
     }
     let ids = ids(index, &drawing.shapes);
-    let (mut nodes, edges) = drawing.connect(part, &ids, &mut parts.comparisons_left);
+    let (mut nodes, mut edges) = drawing.connect(part, &ids, &mut parts.comparisons_left);
     let chart_nodes = nodes.iter_mut().filter(|node| node.kind == NodeKind::Chart);
     for (node, chart) in chart_nodes.zip(charts) {
         node.chart = chart;
     }
+    let nodes = add_smartarts(&drawing, smartarts, nodes, &mut edges);
     let page = Page {
         kind: PageKind::Slide,
         index,
@@ -122,25 +127,23 @@ fn find_images(drawing: &mut Drawing, links: &Relationships, part: &str) -> Imag
     images
 }
 
-/// The data of each chart on the page.
-fn read_charts<R: Read + Seek>(
+/// What `read` finds in the part of each chart or SmartArt graphic on the page.
+fn read_data<R: Read + Seek, T>(
     parts: &mut Parts<R>,
     drawing: &mut Drawing,
     links: &Relationships,
     part: &str,
-) -> Vec<Option<Chart>> {
-    let mut charts = Vec::new();
+    (kind, link_kind, name): (ShapeKind, &str, &str),
+    read: impl Fn(&mut Parts<R>, &str, &mut Vec<Warning>) -> Result<T, Warning>,
+) -> Vec<Option<T>> {
+    let mut found = Vec::new();
     let mut warnings = Vec::new();
     let mut stop = exceeds_total_size(parts.warnings.iter().chain(&drawing.warnings));
-    let mut known: BTreeSet<(&str, WarningCode)> = BTreeSet::new();
+    let mut known = BTreeSet::new();
     let mut missing: BTreeSet<&str> = BTreeSet::new();
-    let shapes = drawing
-        .shapes
-        .iter()
-        .filter(|shape| shape.kind == ShapeKind::Chart);
-    for shape in shapes {
-        charts.push(None);
-        let Some(id) = &shape.chart else {
+    for shape in drawing.shapes.iter().filter(|shape| shape.kind == kind) {
+        found.push(None);
+        let Some(id) = &shape.data else {
             continue;
         };
         let Some(link) = links.get(id) else {
@@ -149,28 +152,104 @@ fn read_charts<R: Read + Seek>(
         };
         // Newer types, such as waterfall charts, have another format and another kind of link.
         // Parts outside the file are never opened.
-        let (Some(part), "chart", false) = (link.part.as_deref(), &*link.kind, stop) else {
+        let (Some(part), true, false) = (link.part.as_deref(), link.kind == link_kind, stop) else {
             continue;
         };
         let mut new = Vec::new();
-        let chart = parts.chart(part, &mut new);
+        let data = read(parts, part, &mut new)
+            .map_err(|warning| new.push(warning))
+            .ok();
         stop = exceeds_total_size(&new);
-        // Many charts can share a part, which should not give the same warning each time.
-        new.retain(|warning| known.insert((part, warning.code)));
+        // Many shapes can share a part, which should not give the same warning each time.
+        new.retain(|warning| {
+            let is_own = warning.part.as_deref() == Some(part);
+            known.insert((part, is_own, warning.code))
+        });
         warnings.append(&mut new);
-        if let Some(last) = charts.last_mut() {
-            *last = chart;
+        if let Some(last) = found.last_mut() {
+            *last = data;
         }
     }
     drawing.warnings.append(&mut warnings);
     if !missing.is_empty() {
         drawing.warnings.push(Warning {
             code: WarningCode::PartMissing,
-            message: format!("{} charts are not linked to a file", missing.len()),
+            message: format!("{} {name} are not linked to a file", missing.len()),
             part: Some(part.to_owned()),
         });
     }
-    charts
+    found
+}
+
+/// The texts of each SmartArt graphic on the page, with the shapes that show them.
+fn read_smartarts<R: Read + Seek>(
+    parts: &mut Parts<R>,
+    drawing: &mut Drawing,
+    links: &Relationships,
+    part: &str,
+) -> Vec<Option<(SmartArt, Drawing)>> {
+    let kind = (ShapeKind::SmartArt, "diagramData", "SmartArt graphics");
+    let found = read_data(
+        parts,
+        drawing,
+        links,
+        part,
+        kind,
+        |parts, part, warnings| {
+            let smartart = parts.smartart(part, warnings)?;
+            let link = smartart.drawing.as_ref().and_then(|id| links.get(id));
+            let mut shapes = Drawing::default();
+            if let Some(part) = link.and_then(|link| link.part.as_deref()) {
+                match parts.read(part, "drawing") {
+                    Ok(read) => shapes = read.drawing,
+                    Err(warning) => warnings.push(warning),
+                }
+                warnings.append(&mut shapes.warnings);
+            }
+            Ok((smartart, shapes))
+        },
+    );
+    let is_empty = |(_, shapes): &&(SmartArt, Drawing)| shapes.shapes.is_empty();
+    let count = found.iter().flatten().filter(is_empty).count();
+    if count > 0 {
+        drawing.warnings.push(Warning {
+            code: WarningCode::SmartArtShapesMissing,
+            message: format!("{count} SmartArt graphics do not say where their texts are"),
+            part: Some(part.to_owned()),
+        });
+    }
+    found
+}
+
+/// Puts the texts of each SmartArt graphic after its node, and its lines after all other edges.
+fn add_smartarts(
+    drawing: &Drawing,
+    smartarts: Vec<Option<(SmartArt, Drawing)>>,
+    nodes: Vec<Node>,
+    edges: &mut Vec<Edge>,
+) -> Vec<Node> {
+    let indexes = (0..).zip(&drawing.shapes);
+    let mut smartarts = indexes
+        .filter(|(_, shape)| shape.kind == ShapeKind::SmartArt)
+        .map(|(index, _)| index)
+        .zip(smartarts);
+    let mut all = Vec::new();
+    for mut node in nodes {
+        let smartart = match node.kind {
+            NodeKind::SmartArt => smartarts.next(),
+            _ => None,
+        };
+        let Some((index, Some((smartart, shapes)))) = smartart else {
+            all.push(node);
+            continue;
+        };
+        let (mut texts, mut lines) = smartart.connect(&node.id, index, drawing, &shapes);
+        node.geometry = smartart.layout;
+        all.push(node);
+        all.append(&mut texts);
+        edges.append(&mut lines);
+    }
+    all
 }
 
 /// The page of the notes also has other shapes, such as a small picture of the slide.

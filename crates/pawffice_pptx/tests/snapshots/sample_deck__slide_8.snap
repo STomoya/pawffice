@@ -351,7 +351,7 @@ expression: page
     {
       "id": "s8/63",
       "kind": "smartart",
-      "geometry": null,
+      "geometry": "radial1",
       "text": "",
       "parent": null,
       "bbox": [
@@ -359,6 +359,175 @@ expression: page
         3925001,
         2816623,
         2345037
+      ]
+    },
+    {
+      "id": "s8/63/t1",
+      "kind": "shape",
+      "geometry": "ellipse",
+      "text": "自分",
+      "parent": "s8/63",
+      "bbox": [
+        2167313,
+        4904775,
+        385488,
+        385488
+      ]
+    },
+    {
+      "id": "s8/63/t2",
+      "kind": "shape",
+      "geometry": "ellipse",
+      "text": "仕様A",
+      "parent": "s8/63/t1",
+      "bbox": [
+        2167313,
+        3935547,
+        385488,
+        385488
+      ]
+    },
+    {
+      "id": "s8/63/t3",
+      "kind": "shape",
+      "geometry": "ellipse",
+      "text": "仕様B",
+      "parent": "s8/63/t1",
+      "bbox": [
+        2651927,
+        4065399,
+        385488,
+        385488
+      ]
+    },
+    {
+      "id": "s8/63/t4",
+      "kind": "shape",
+      "geometry": "ellipse",
+      "text": "仕様C",
+      "parent": "s8/63/t1",
+      "bbox": [
+        3006689,
+        4420161,
+        385488,
+        385488
+      ]
+    },
+    {
+      "id": "s8/63/t5",
+      "kind": "shape",
+      "geometry": "ellipse",
+      "text": "仕様D",
+      "parent": "s8/63/t1",
+      "bbox": [
+        3136541,
+        4904775,
+        385488,
+        385488
+      ]
+    },
+    {
+      "id": "s8/63/t6",
+      "kind": "shape",
+      "geometry": "ellipse",
+      "text": "仕様E",
+      "parent": "s8/63/t1",
+      "bbox": [
+        3006689,
+        5389389,
+        385488,
+        385488
+      ]
+    },
+    {
+      "id": "s8/63/t7",
+      "kind": "shape",
+      "geometry": "ellipse",
+      "text": "仕様F",
+      "parent": "s8/63/t1",
+      "bbox": [
+        2651927,
+        5744151,
+        385488,
+        385488
+      ]
+    },
+    {
+      "id": "s8/63/t8",
+      "kind": "shape",
+      "geometry": "ellipse",
+      "text": "仕様G",
+      "parent": "s8/63/t1",
+      "bbox": [
+        2167313,
+        5874003,
+        385488,
+        385488
+      ]
+    },
+    {
+      "id": "s8/63/t9",
+      "kind": "shape",
+      "geometry": "ellipse",
+      "text": "仕様H",
+      "parent": "s8/63/t1",
+      "bbox": [
+        1682699,
+        5744151,
+        385488,
+        385488
+      ]
+    },
+    {
+      "id": "s8/63/t10",
+      "kind": "shape",
+      "geometry": "ellipse",
+      "text": "仕様I",
+      "parent": "s8/63/t1",
+      "bbox": [
+        1327937,
+        5389389,
+        385488,
+        385488
+      ]
+    },
+    {
+      "id": "s8/63/t11",
+      "kind": "shape",
+      "geometry": "ellipse",
+      "text": "仕様J",
+      "parent": "s8/63/t1",
+      "bbox": [
+        1198085,
+        4904775,
+        385488,
+        385488
+      ]
+    },
+    {
+      "id": "s8/63/t12",
+      "kind": "shape",
+      "geometry": "ellipse",
+      "text": "仕様・・・",
+      "parent": "s8/63/t1",
+      "bbox": [
+        1327937,
+        4420161,
+        385488,
+        385488
+      ]
+    },
+    {
+      "id": "s8/63/t13",
+      "kind": "shape",
+      "geometry": "ellipse",
+      "text": "仕様Z",
+      "parent": "s8/63/t1",
+      "bbox": [
+        1682699,
+        4065399,
+        385488,
+        385488
       ]
     }
   ],
@@ -548,6 +717,282 @@ expression: page
         "point": [
           9242764,
           5490544
+        ]
+      }
+    },
+    {
+      "id": "s8/63/e1",
+      "kind": "connects",
+      "origin": "smartart",
+      "arrow": "none",
+      "label": null,
+      "from": {
+        "node": "s8/63/t1",
+        "via": "attached",
+        "point": [
+          2360057,
+          5097519
+        ]
+      },
+      "to": {
+        "node": "s8/63/t2",
+        "via": "attached",
+        "point": [
+          2360057,
+          4128291
+        ]
+      }
+    },
+    {
+      "id": "s8/63/e2",
+      "kind": "connects",
+      "origin": "smartart",
+      "arrow": "none",
+      "label": null,
+      "from": {
+        "node": "s8/63/t1",
+        "via": "attached",
+        "point": [
+          2360057,
+          5097519
+        ]
+      },
+      "to": {
+        "node": "s8/63/t3",
+        "via": "attached",
+        "point": [
+          2844671,
+          4258143
+        ]
+      }
+    },
+    {
+      "id": "s8/63/e3",
+      "kind": "connects",
+      "origin": "smartart",
+      "arrow": "none",
+      "label": null,
+      "from": {
+        "node": "s8/63/t1",
+        "via": "attached",
+        "point": [
+          2360057,
+          5097519
+        ]
+      },
+      "to": {
+        "node": "s8/63/t4",
+        "via": "attached",
+        "point": [
+          3199433,
+          4612905
+        ]
+      }
+    },
+    {
+      "id": "s8/63/e4",
+      "kind": "connects",
+      "origin": "smartart",
+      "arrow": "none",
+      "label": null,
+      "from": {
+        "node": "s8/63/t1",
+        "via": "attached",
+        "point": [
+          2360057,
+          5097519
+        ]
+      },
+      "to": {
+        "node": "s8/63/t5",
+        "via": "attached",
+        "point": [
+          3329285,
+          5097519
+        ]
+      }
+    },
+    {
+      "id": "s8/63/e5",
+      "kind": "connects",
+      "origin": "smartart",
+      "arrow": "none",
+      "label": null,
+      "from": {
+        "node": "s8/63/t1",
+        "via": "attached",
+        "point": [
+          2360057,
+          5097519
+        ]
+      },
+      "to": {
+        "node": "s8/63/t6",
+        "via": "attached",
+        "point": [
+          3199433,
+          5582133
+        ]
+      }
+    },
+    {
+      "id": "s8/63/e6",
+      "kind": "connects",
+      "origin": "smartart",
+      "arrow": "none",
+      "label": null,
+      "from": {
+        "node": "s8/63/t1",
+        "via": "attached",
+        "point": [
+          2360057,
+          5097519
+        ]
+      },
+      "to": {
+        "node": "s8/63/t7",
+        "via": "attached",
+        "point": [
+          2844671,
+          5936895
+        ]
+      }
+    },
+    {
+      "id": "s8/63/e7",
+      "kind": "connects",
+      "origin": "smartart",
+      "arrow": "none",
+      "label": null,
+      "from": {
+        "node": "s8/63/t1",
+        "via": "attached",
+        "point": [
+          2360057,
+          5097519
+        ]
+      },
+      "to": {
+        "node": "s8/63/t8",
+        "via": "attached",
+        "point": [
+          2360057,
+          6066747
+        ]
+      }
+    },
+    {
+      "id": "s8/63/e8",
+      "kind": "connects",
+      "origin": "smartart",
+      "arrow": "none",
+      "label": null,
+      "from": {
+        "node": "s8/63/t1",
+        "via": "attached",
+        "point": [
+          2360057,
+          5097519
+        ]
+      },
+      "to": {
+        "node": "s8/63/t9",
+        "via": "attached",
+        "point": [
+          1875443,
+          5936895
+        ]
+      }
+    },
+    {
+      "id": "s8/63/e9",
+      "kind": "connects",
+      "origin": "smartart",
+      "arrow": "none",
+      "label": null,
+      "from": {
+        "node": "s8/63/t1",
+        "via": "attached",
+        "point": [
+          2360057,
+          5097519
+        ]
+      },
+      "to": {
+        "node": "s8/63/t10",
+        "via": "attached",
+        "point": [
+          1520681,
+          5582133
+        ]
+      }
+    },
+    {
+      "id": "s8/63/e10",
+      "kind": "connects",
+      "origin": "smartart",
+      "arrow": "none",
+      "label": null,
+      "from": {
+        "node": "s8/63/t1",
+        "via": "attached",
+        "point": [
+          2360057,
+          5097519
+        ]
+      },
+      "to": {
+        "node": "s8/63/t11",
+        "via": "attached",
+        "point": [
+          1390829,
+          5097519
+        ]
+      }
+    },
+    {
+      "id": "s8/63/e11",
+      "kind": "connects",
+      "origin": "smartart",
+      "arrow": "none",
+      "label": null,
+      "from": {
+        "node": "s8/63/t1",
+        "via": "attached",
+        "point": [
+          2360057,
+          5097519
+        ]
+      },
+      "to": {
+        "node": "s8/63/t12",
+        "via": "attached",
+        "point": [
+          1520681,
+          4612905
+        ]
+      }
+    },
+    {
+      "id": "s8/63/e12",
+      "kind": "connects",
+      "origin": "smartart",
+      "arrow": "none",
+      "label": null,
+      "from": {
+        "node": "s8/63/t1",
+        "via": "attached",
+        "point": [
+          2360057,
+          5097519
+        ]
+      },
+      "to": {
+        "node": "s8/63/t13",
+        "via": "attached",
+        "point": [
+          1875443,
+          4258143
         ]
       }
     }

@@ -160,6 +160,7 @@ fn names_of_all_values() {
         "position_missing",
         "connector_target_missing",
         "too_many_comparisons",
+        "smartart_shapes_missing",
     ]);
     assert_eq!(WarningCode::PartMissing.to_string(), "part_missing");
 }

@@ -3,8 +3,8 @@ use std::io::{Read, Seek};
 use std::rc::Rc;
 
 use pawffice_core::{
-    Chart, Drawing, Limits, Package, Placeholder, Relationships, Shape, Warning, WarningCode,
-    XmlEvent, XmlReader, attribute,
+    Chart, Drawing, Limits, Package, Placeholder, Relationships, Shape, SmartArt, Warning,
+    WarningCode, XmlEvent, XmlReader, attribute,
 };
 
 /// Reads the parts that hold a drawing, and remembers the layouts and masters.
@@ -78,38 +78,63 @@ impl<R: Read + Seek> Parts<R> {
         Ok(Part { hidden, drawing })
     }
 
-    /// `None` when the part cannot be read. Adds the problems to `warnings`.
-    pub(crate) fn chart(&mut self, part: &str, warnings: &mut Vec<Warning>) -> Option<Chart> {
-        match self.read_chart(part, warnings) {
-            Ok(chart) => Some(chart),
-            Err(warning) => {
-                warnings.push(warning);
-                None
-            }
-        }
+    pub(crate) fn chart(
+        &mut self,
+        part: &str,
+        warnings: &mut Vec<Warning>,
+    ) -> Result<Chart, Warning> {
+        self.read_data(
+            part,
+            "chartSpace",
+            "values and categories",
+            warnings,
+            Chart::read,
+        )
     }
 
-    fn read_chart(&mut self, part: &str, warnings: &mut Vec<Warning>) -> Result<Chart, Warning> {
+    pub(crate) fn smartart(
+        &mut self,
+        part: &str,
+        warnings: &mut Vec<Warning>,
+    ) -> Result<SmartArt, Warning> {
+        self.read_data(
+            part,
+            "dataModel",
+            "texts, shapes and links",
+            warnings,
+            SmartArt::read,
+        )
+    }
+
+    /// `read` gets how much it may still read, and also returns whether that was enough.
+    fn read_data<T>(
+        &mut self,
+        part: &str,
+        root_name: &str,
+        content: &str,
+        warnings: &mut Vec<Warning>,
+        read: impl FnOnce(&mut XmlReader, &mut usize) -> Result<(T, bool), Warning>,
+    ) -> Result<T, Warning> {
         let xml = self.package.read_xml(part)?;
         let mut reader = XmlReader::new(part, &xml, &self.limits);
         let root = reader.next_event()?;
-        if !matches!(&root, Some(XmlEvent::Start(root)) if root.local_name().as_ref() == "chartSpace")
+        if !matches!(&root, Some(XmlEvent::Start(root)) if root.local_name().as_ref() == root_name)
         {
-            return Err(wrong_root(part, "chartSpace"));
+            return Err(wrong_root(part, root_name));
         }
         let limit = self.limits.shapes.min(self.shapes_left);
         let mut left = limit;
-        let (chart, is_complete) = Chart::read(&mut reader, &mut left)?;
+        let (data, is_complete) = read(&mut reader, &mut left)?;
         self.shapes_left -= limit - left;
         if !is_complete {
             warnings.push(Warning {
                 code: WarningCode::TooManyShapes,
-                message: format!("only the first {limit} values and categories were read"),
+                message: format!("only the first {limit} {content} were read"),
                 part: Some(part.to_owned()),
             });
         }
         warnings.extend(reader.into_warnings());
-        Ok(chart)
+        Ok(data)
     }
 
     pub(crate) fn relationships(&mut self, source: &str) -> Result<Relationships, Warning> {
